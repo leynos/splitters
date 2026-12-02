@@ -165,9 +165,9 @@ Budgets (net lines, each enforced independently):
   comments; the fixture is not a public error contract.
 - Risk: the imported upstream documents break `mdtablefix` or `markdownlint`,
   and editing them would violate byte-for-byte provenance. Severity: medium.
-  Likelihood: low. Mitigation: both files were pre-checked in scratch with the
-  repository's exact flags and configuration; if the gate still fails, escalate
-  rather than edit the import.
+  Likelihood: low. Mitigation: `mdtablefix` was pre-checked in scratch with the
+  repository's exact flags, and the repository `make markdownlint` gate covers
+  both imports; if the gate fails, escalate rather than edit the import.
 - Risk: a stale selector or environment variable from the host leaks into
   tests. Severity: low. Likelihood: low. Mitigation: binary tests use
   `env_clear` with an allowlist and a sandbox; unit tests use `NoOpLocalizer`
@@ -229,10 +229,11 @@ Budgets (net lines, each enforced independently):
   Evidence: `~/.cargo/registry/cache/...`. Impact: the update needs no unusual
   network work.
 - Observation: both imported documents pass `mdtablefix --check` with the
-  repository's exact flags and pass `markdownlint-cli2` with the repository
-  configuration when checked from scratch. Evidence: scratch run recorded in
-  `Artefacts and notes`. Impact: a byte-for-byte import can satisfy the format
-  gates without edits.
+  repository's exact flags, and the repository `make markdownlint` gate later
+  checked all 22 Markdown files, including both imports, with no issues.
+  Evidence: `Artefacts and notes`. Impact: a byte-for-byte import satisfies the
+  format gates without edits. A scratch `markdownlint-cli2` invocation outside
+  the Git root checked zero files and is not evidence.
 
 ## Decision log
 
@@ -276,6 +277,16 @@ Budgets (net lines, each enforced independently):
   accidental downgrade, drift between generated identifiers and runtime
   lookups, and a lost fallback; tests at those boundaries are proportionate.
   Date/Author: 2026-12-02, implementation agent.
+- D7. Decision: accept the imported-document findings about broken relative
+  links and the upstream error-handling example as byte-for-byte import
+  constraints rather than editing the vendored text or adding redirect stubs.
+  Rationale: the issue requires byte-for-byte imports with verified digests and
+  explicitly asks to record relative-link mappings; the provenance record maps
+  the renamed targets, and correcting upstream prose or inventing files the
+  import did not authorize would either break the digest or expand the
+  documented set. Revisit upstream, or add a local redirect as a separate
+  change, if readers need clickable links. Date/Author: 2026-12-02,
+  implementation agent.
 
 ## Outcomes & retrospective
 
@@ -293,6 +304,12 @@ Budgets (net lines, each enforced independently):
   unverified finding noted that `docs/contents.md` listed the v0.12.0 guide
   while `Cargo.toml` still pinned 0.11.0; `EP-M2` resolves that by design, and
   the imported bytes were not edited.
+- CodeRabbit re-review of `de23123` (2026-12-02) resolved all four prior
+  findings. It raised three minor findings about the byte-for-byte imports
+  (renamed relative links and an upstream error-handling example),
+  dispositioned as accepted import constraints under D7, and one minor ExecPlan
+  evidence finding, fixed by citing the repository `make markdownlint` result
+  that covers all 22 files.
 
 Pending: `EP-M2`, `EP-M3`, and the final gate evidence.
 
@@ -755,12 +772,17 @@ users-guide.md              cf9bfb6f8d1b51a6153cca43d1c3b11d1ce9078a62e1163e7d88
 v0-12-0-migration-guide.md  1df1d8a62835f0208af65ea88121fb4c6a8a2c174bfe1e8a679077a9d77447e1
 ```
 
-Scratch format check before import:
+Scratch format check before import and the repository gate after it:
 
 ```plaintext
 mdtablefix --check ... -> 2 files left unchanged
-markdownlint-cli2 --config .markdownlint-cli2.jsonc ... -> 0 issues in 0 files
+make markdownlint -> 22 files linted, 0 issues
 ```
+
+The scratch `markdownlint-cli2` invocation outside the Git root checked zero
+files because the repository configuration ignores paths outside its Git root;
+it is not used as evidence. The `make markdownlint` result is the gate evidence
+and covers both imported documents.
 
 Migration results and gate logs are added here as milestones complete.
 
