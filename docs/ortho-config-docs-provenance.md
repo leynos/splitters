@@ -26,9 +26,21 @@ sha256sum docs/ortho-config-users-guide.md \
   docs/ortho-config-v0-12-0-migration-guide.md
 ```
 
-The command must print the two digests above. An updated release is imported by
-extracting the new tag's files over these destinations and replacing the
-digests, never by editing the vendored prose.
+The command must print the two digests above. Import a later release as one
+change that updates every release-bound record together:
+
+- extract the new tag's user's guide over
+  `docs/ortho-config-users-guide.md` and replace its digest;
+- retain the previous migration guide under its existing versioned name,
+  import the new guide as
+  `docs/ortho-config-v<major>-<minor>-<patch>-migration-guide.md`, and add a
+  link to it in `docs/contents.md` and the historical-guide list;
+- replace the recorded tag object, commit, digests, and relative-link
+  mappings for the new release.
+
+Never edit the vendored prose. A new import that leaves the tag object, commit,
+or link mappings at the previous release, or that overwrites the previous
+migration guide, is incomplete.
 
 ## Historical guides
 

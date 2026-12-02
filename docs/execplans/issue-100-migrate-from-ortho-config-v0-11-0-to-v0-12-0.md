@@ -212,8 +212,12 @@ Budgets (net lines, each enforced independently):
   declarations and both help forms, the plan and design records are complete,
   the locked nextest run is recorded, and `.config/nextest.toml` extends only
   the fixture test's timeout.
-- [ ] Hosted CI green and assessment confirmation on the repaired head.
-- [ ] Pull request merged at equilibrium.
+- [x] (2026-12-02) Hosted CI green on `87671eb` (191/191 coverage tests; the
+  compile-time fixture passed at 187.4s with the new timeout) and CodeRabbit's
+  assessments cleared both subjects on that head. Formal review requested two
+  minor provenance-record changes, fixed in the follow-up commit.
+- [ ] Re-review confirms the provenance fixes; pull request merged at
+  equilibrium.
 
 ## Surprises & discoveries
 
@@ -374,8 +378,16 @@ Budgets (net lines, each enforced independently):
   footnote names the provenance record; and the exact locked nextest result is
   recorded in `Artefacts and notes`. The hosted CI timeout is fixed by
   `.config/nextest.toml`.
+- Hosted CI and readiness (2026-12-02): run 46855702745 passed with 191/191
+  coverage tests and 0 skipped; the compile-time fixture passed at 187.4s with
+  the new timeout. CodeRabbit's comment 7341753987 cleared both assessments on
+  `87671eb`, and PR #102 was marked ready.
+- Formal review (2026-12-02): CodeRabbit requested two minor changes to the
+  provenance refresh procedure. The procedure now updates the recorded tag,
+  commit, digests, and link mappings together, retains the previous migration
+  guide under its versioned name, and adds the new guide to the contents index.
 
-Pending: hosted CI and assessment confirmation, then pull-request merge.
+Pending: re-review confirmation and pull-request merge.
 
 ## Context and orientation
 
@@ -955,3 +967,7 @@ to use the shared `splitters_cmd` fixture for process-boundary checks and
   contracts, and nixie. The developers' guide and design footnote link the
   v0.12.0 documents and provenance record, and the guide describes the new
   contract and audit tests. CodeRabbit reviewed `EP-M2` with zero findings.
+- 2026-12-02: formal-review fixes. The provenance refresh procedure now
+  updates every release-bound record together and retains the previous
+  migration guide under its versioned name. Hosted CI and both assessments are
+  green on `87671eb`, and PR #102 is ready.
