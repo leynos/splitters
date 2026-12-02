@@ -286,8 +286,15 @@ Budgets (net lines, each enforced independently):
   relative-link mappings in `docs/ortho-config-docs-provenance.md`. Updated the
   contents and repository-layout indexes. `make check-fmt` and
   `make markdownlint` pass on 22 files without changing either import.
+- CodeRabbit review of `8925a47` (2026-12-02) found four in-scope
+  documentation issues: the ExecPlan's import redirections, the retained-guide
+  verification hash, the provenance link-resolution claim, and the red-test
+  ordering. All four are fixed in the follow-up documentation commit. The
+  unverified finding noted that `docs/contents.md` listed the v0.12.0 guide
+  while `Cargo.toml` still pinned 0.11.0; `EP-M2` resolves that by design, and
+  the imported bytes were not edited.
 
-Pending: `EP-M2`, `EP-M3`, CodeRabbit disposition, and the final gate evidence.
+Pending: `EP-M2`, `EP-M3`, and the final gate evidence.
 
 ## Context and orientation
 
@@ -556,15 +563,15 @@ to one imported file, which must fail `sha256sum`; revert it before committing.
 Assigned: `REQ-upgrade`, `REQ-manifest`, `REQ-surface`, `REQ-applicability`,
 `REQ-regression`; D3 to D6.
 
-1. Change `Cargo.toml` to `ortho_config = "0.12.0"`.
-2. Run `cargo update -p ortho_config --precise 0.12.0`, then inspect the lock
+1. Red: add `tests/ortho_config_version.rs` and run it before changing the
+   manifest; it must fail because `Cargo.toml` and `Cargo.lock` still name
+   0.11.0. Record the failure. Add the catalogue audit tests and run them; they
+   pass before and after the update, so they are regression guards rather than
+   migration discriminators, which the plan records explicitly.
+2. Change `Cargo.toml` to `ortho_config = "0.12.0"`.
+3. Run `cargo update -p ortho_config --precise 0.12.0`, then inspect the lock
    diff and verify the three resolved versions with `cargo tree -i` and
    `cargo metadata --locked`.
-3. Red: add `tests/ortho_config_version.rs` before the update and run it; it
-   must fail because the manifest and lockfile still name 0.11.0. Record the
-   failure. Then add the catalogue audit tests and run them; they pass before
-   and after the update, so they are regression guards rather than migration
-   discriminators, which the plan records explicitly.
 4. Green: after the dependency update, the contract test passes.
 5. Refresh the version-scoped comments in `tests/cli/compile_time.rs`,
    `tests/cli/ui/fail/duplicate_identifier.rs`, `docs/developers-guide.md`, and
@@ -633,14 +640,17 @@ Run every command from the repository root. Set `set -o pipefail` before any
 
 ```plaintext
 EP-M1 import and verify:
-  git show 00d273c3bf3fa0b8009195c67be354df907c4a41:docs/users-guide.md
+  C=00d273c3bf3fa0b8009195c67be354df907c4a41
+  d=/path/to/ortho-config/bare.git
+  git --git-dir="$d" show "$C:docs/users-guide.md" \
     > docs/ortho-config-users-guide.md
-  git show 00d273c3bf3fa0b8009195c67be354df907c4a41:docs/v0-12-0-migration-guide.md
+  git --git-dir="$d" show "$C:docs/v0-12-0-migration-guide.md" \
     > docs/ortho-config-v0-12-0-migration-guide.md
-  sha256sum docs/ortho-config-users-guide.md docs/ortho-config-v0-12-0-migration-guide.md
+  sha256sum docs/ortho-config-users-guide.md \
+    docs/ortho-config-v0-12-0-migration-guide.md
   -> cf9bfb6f... and 1df1d8a6...
 
-EP-M2 red:
+EP-M2 red (before the manifest change):
   cargo nextest run --test ortho_config_version
   -> failure: the manifest and lockfile still name 0.11.0
 
@@ -781,4 +791,10 @@ to use the shared `splitters_cmd` fixture for process-boundary checks and
   migration guide, and repository reconnaissance. Revised before implementation
   after comparing the v0.11.0 and v0.12.0 sources: the consumed localizer and
   identifier APIs are unchanged, so the audit tests guard an existing contract
-  rather than a new field set. Baseline evidence is pending.
+  rather than a new field set.
+- 2026-12-02: CodeRabbit review fixes. The import commands now keep each
+  redirection on the same logical command, the retained-guide check hashes both
+  the base and working-tree copies, the provenance record says the upstream
+  relative links are mapped rather than locally resolvable, and the `EP-M2` red
+  step precedes the manifest change. Baseline evidence and the `EP-M1` outcome
+  are recorded.
