@@ -201,7 +201,12 @@ Budgets (net lines, each enforced independently):
   contract, 25 catalogue/declaration), and the definitive full gate passed 191
   tests with 0 skipped. The first lint run rejected the contract test; the fix
   passed a focused Clippy run and the rerun gate.
-- [ ] `EP-M3` project documentation reconciled and full gates pass.
+- [x] (2026-12-02) `EP-M3` project documentation reconciled: the developers'
+  guide and design footnote name v0.12.0 and link the migration guide and
+  provenance record, and the guide documents the dependency contract and
+  catalogue audit tests. The final gate passed check-fmt, markdownlint, lint,
+  test (191/191, 0 skipped), workflow contracts, and nixie. The CodeRabbit M2
+  review reported zero findings.
 - [ ] Draft pull request opened and CodeRabbit concerns cleared.
 - [ ] Pull request merged at equilibrium.
 
@@ -333,7 +338,18 @@ Budgets (net lines, each enforced independently):
   contract test (three `doc_markdown`, two `panic_in_result_fn`), fixed as
   recorded in `Surprises & discoveries`.
 
-Pending: `EP-M3` and the final gate evidence.
+- `EP-M3` (2026-12-02): the developers' guide and design footnote now name
+  v0.12.0 and link the imported migration guide and provenance record, and the
+  guide documents the dependency contract and catalogue audit tests. The two
+  imported documents kept their SHA-256 digests, and the command-surface
+  snapshot was unchanged.
+- Final gate (2026-12-02, head `2018a76` plus the M3 documentation):
+  `make check-fmt`, `make markdownlint`, `make lint`, `make test` (191/191, 0
+  skipped; doctests 2 passed and 3 ignored), `make test-workflow-contracts`, and
+  `make nixie` pass. CodeRabbit's review of `2018a76` reported zero findings
+  across the nine EP-M2 files.
+
+Pending: pull-request delivery and merge.
 
 ## Context and orientation
 
@@ -785,6 +801,27 @@ Baseline (2026-12-02, commit e2f9250cf3, clean tree):
     OrthoConfig derive and are unrelated to this migration
 ```
 
+Migration evidence (2026-12-02, head `2018a76` plus the M3 documentation):
+
+```plaintext
+red:    cargo nextest run --test ortho_config_version
+        -> 2 failed: left ["0.11.0"], right ["0.12.0"]
+update: cargo update -p ortho_config --precise 0.12.0
+        -> ortho_config, ortho_config_macros, ortho_l10n 0.11.0 -> 0.12.0
+           (26 unchanged dependencies)
+green:  cargo nextest run --test ortho_config_version
+        -> 2 passed
+        cargo nextest run --lib -E 'test(/cli::tests::(catalogue|declaration)/)'
+        -> 25 passed
+final:  make check-fmt      -> 22 files unchanged
+        make markdownlint   -> 22 files linted, 0 issues
+        make lint           -> pass (interrogate 100%, doc, Clippy, Whitaker)
+        make test           -> 191/191 passed, 0 skipped;
+                               doctests 2 passed, 3 ignored
+        make test-workflow-contracts -> CV-005 ok; 6 pytest passed
+        make nixie          -> all diagrams validated
+```
+
 Tag resolution and document digests:
 
 ```plaintext
@@ -847,3 +884,8 @@ to use the shared `splitters_cmd` fixture for process-boundary checks and
   tests with 0 skipped. One lint iteration fixed the new test's `doc_markdown`
   and `panic_in_result_fn` findings, and one formatting iteration fixed the
   ExecPlan table that `mdtablefix` rejected.
+- 2026-12-02: `EP-M3` documentation reconciled and the final gate set passed:
+  check-fmt, markdownlint, lint, 191/191 tests with 0 skipped, workflow
+  contracts, and nixie. The developers' guide and design footnote link the
+  v0.12.0 documents and provenance record, and the guide describes the new
+  contract and audit tests. CodeRabbit reviewed `EP-M2` with zero findings.

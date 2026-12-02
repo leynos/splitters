@@ -351,6 +351,12 @@ one explicit clap argument identifier that `ortho_config` rejects. The
 changes, and review the new expectation before accepting it. ADR-0001 records
 this ownership boundary.
 
+`tests/ortho_config_version.rs` is the dependency contract test. It reads
+`Cargo.toml` and `Cargo.lock` through `cap_std` handles and asserts that the
+direct requirement and all three resolved OrthoConfig crates name the target
+release, so an accidental downgrade or a second version fails the suite rather
+than reaching review.
+
 The structured command surface is pinned by one `insta` snapshot under
 `src/cli/tests/snapshots/`. Accept a snapshot update only after comparing it
 with design Tables 3 to 5 and the decision log in the ExecPlan that introduced
@@ -379,7 +385,10 @@ The `cli` integration target uses these development dependencies:
 The library unit tests under `src/cli/tests/` use `googletest` for the
 set-equality and substring matchers in the declaration and catalogue tables.
 `pretty_assertions` supplies readable whole-struct and guide-output diffs, and
-is shared by those unit tests and the `cli` target.
+is shared by those unit tests and the `cli` target. The catalogue tests also
+assert that every generated argument identifier kind (`help`, `long_help`, and
+`value_name`) agrees with the runtime lookup, and that rendered short and long
+help keep clap's value names while using only catalogue text.
 
 ### Process-wide state in tests
 
@@ -509,7 +518,9 @@ boundary.
 [^1]: `docs/splitters-design.md`
 [^2]: `docs/roadmap.md`
 [^3]: `docs/ortho-config-users-guide.md`, the imported user's guide for
-  `leynos/ortho-config` v0.11.0
+  `leynos/ortho-config` v0.12.0. Its origin and relative-link mappings are
+  recorded in `docs/ortho-config-docs-provenance.md`, and the release migration
+  guide is imported as `docs/ortho-config-v0-12-0-migration-guide.md`.
 
 ## Markdown formatting
 
