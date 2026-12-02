@@ -7,6 +7,8 @@ ignores.
 ## Top-level paths
 
 - `.cargo/` contains repository-wide Cargo defaults for development builds.
+- `.config/` contains the nextest configuration, including the timeout
+  override for the compile-time fixture test.
 - `.github/` contains CI workflows, dependency automation, and workflow
   contract configuration.
 - `docs/` contains contributor guidance, design and planning documents, and

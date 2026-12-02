@@ -7,6 +7,7 @@
 
 use std::collections::BTreeSet;
 
+use clap::{Command, CommandFactory};
 use googletest::prelude::*;
 use ortho_config::{ArgLocalizationIds, Localizer, OrthoConfigLocalization, message_id_for};
 use pretty_assertions::assert_eq;
@@ -163,18 +164,25 @@ fn generated_argument_ids_name_help_long_help_and_value_name(#[case] name: &str)
     }
 }
 
+/// Returns the argument struct's own command declaration for one command.
+fn declared_command(name: &str) -> Command {
+    match name {
+        "map" => MapArgs::command(),
+        "validate" => ValidateArgs::command(),
+        "extract" => ExtractArgs::command(),
+        other => panic!("unknown command {other}"),
+    }
+}
+
 #[rstest]
 #[case::map("map")]
 #[case::validate("validate")]
 #[case::extract("extract")]
 fn rendered_help_keeps_clap_value_names(#[case] name: &str) {
     let localizer = help_localizer().expect("the en-GB catalogue must build");
-    let mut tree = localized_command(&localizer);
-    tree.build();
-    let Some(subcommand) = tree.find_subcommand(name) else {
-        panic!("missing subcommand {name}");
-    };
-    let mut value_names = subcommand
+    let mut declared = declared_command(name);
+    declared.build();
+    let mut value_names = declared
         .get_arguments()
         .filter(|arg| arg.get_id() != "help")
         .flat_map(|arg| {
@@ -189,14 +197,14 @@ fn rendered_help_keeps_clap_value_names(#[case] name: &str) {
         !value_names.is_empty(),
         "{name} must declare value names to check",
     );
-    let mut command = subcommand.clone();
-    let help = command.render_help().to_string();
-    for value_name in value_names {
-        assert!(
-            help.contains(&value_name),
-            "the rendered help for {name} must keep the clap value name {value_name}; it was \
-             {help:?}",
-        );
+    for (kind, help) in rendered_helps(&localizer, name) {
+        for value_name in &value_names {
+            assert!(
+                help.contains(value_name),
+                "the {kind} help for {name} must keep the declared clap value name {value_name}; \
+                 it was {help:?}",
+            );
+        }
     }
 }
 

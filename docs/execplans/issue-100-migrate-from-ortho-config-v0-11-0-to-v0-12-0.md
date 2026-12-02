@@ -207,7 +207,12 @@ Budgets (net lines, each enforced independently):
   catalogue audit tests. The final gate passed check-fmt, markdownlint, lint,
   test (191/191, 0 skipped), workflow contracts, and nixie. The CodeRabbit M2
   review reported zero findings.
-- [ ] Draft pull request opened and CodeRabbit concerns cleared.
+- [x] (2026-12-02) Draft pull request #102 opened; both required assessments
+  requested and answered. Assessment repairs applied: the fallback test reads
+  declarations and both help forms, the plan and design records are complete,
+  the locked nextest run is recorded, and `.config/nextest.toml` extends only
+  the fixture test's timeout.
+- [ ] Hosted CI green and assessment confirmation on the repaired head.
 - [ ] Pull request merged at equilibrium.
 
 ## Surprises & discoveries
@@ -250,6 +255,13 @@ Budgets (net lines, each enforced independently):
   backtick `OrthoConfig`, and a test function that asserts must return `()` and
   use fallible `expect` setup instead of returning `Result`; the focused Clippy
   re-run passed after the fix.
+- Observation: the first hosted CI run (46845348594) failed because the
+  `compile_time` trybuild test hit nextest's default 180-second termination
+  window under coverage instrumentation; 190 of 191 tests passed and one timed
+  out. Evidence: run 46845348594, step "Test and Measure Coverage". Impact:
+  `.config/nextest.toml` gives only that test a 20-minute budget; the local
+  non-coverage run takes about 26 seconds warm, so the default remains
+  appropriate for every other test.
 
 ## Decision log
 
@@ -303,6 +315,12 @@ Budgets (net lines, each enforced independently):
   documented set. Revisit upstream, or add a local redirect as a separate
   change, if readers need clickable links. Date/Author: 2026-12-02,
   implementation agent.
+- D8. Decision: give only the compile-time fixture test a longer nextest
+  slow-timeout in `.config/nextest.toml`. Rationale: coverage instrumentation
+  makes the separate `trybuild` fixture build exceed the default 180-second
+  termination window on hosted runners, while every other test finishes far
+  below it; relaxing the timeout globally would let unrelated hangs run for
+  twenty minutes. Date/Author: 2026-12-02, implementation agent.
 
 ## Outcomes & retrospective
 
@@ -349,7 +367,15 @@ Budgets (net lines, each enforced independently):
   `make nixie` pass. CodeRabbit's review of `2018a76` reported zero findings
   across the nine EP-M2 files.
 
-Pending: pull-request delivery and merge.
+- Assessment repairs (2026-12-02, PR #102): CodeRabbit's ExecPlan and
+  original-issue assessments found four items. The value-name fallback test now
+  reads the declarations and checks short and long help; the plan records the
+  full applicability table and the configuration-scope rationale; the design
+  footnote names the provenance record; and the exact locked nextest result is
+  recorded in `Artefacts and notes`. The hosted CI timeout is fixed by
+  `.config/nextest.toml`.
+
+Pending: hosted CI and assessment confirmation, then pull-request merge.
 
 ## Context and orientation
 
@@ -452,6 +478,44 @@ issue-100 -> REQ-surface, REQ-applicability, REQ-regression -> EP-M2
 issue-100 -> REQ-docs -> EP-M3 -> docs/contents.md, docs/developers-guide.md,
   docs/repository-layout.md, docs/splitters-design.md, ADR-0001
 ```
+
+### Migration-guide applicability
+
+Each section of the imported v0.12.0 migration guide is classified against the
+published head. A `No` row means the call-site search in
+`Context and orientation` found no consumer; those sections belong to roadmap
+1.1.4 or later. The configuration-focused clauses in the issue (layered
+defaults, files, environment, precedence, aliases, vector ordering, null
+resets, nested environment siblings, and discovery selectors) target the
+application's configuration loading. Splitters deliberately does not call any
+generated loader until roadmap item 1.1.4, and the design forbids a second
+configuration surface; testing the generated `load` or `merge_from_layers` APIs
+would exercise OrthoConfig rather than this application. Those clauses are
+therefore `does not apply`, not untested application behaviour.
+
+| Section                                | Applies  | Evidence or reason                                      |
+| -------------------------------------- | -------- | ------------------------------------------------------- |
+| Update dependencies                    | Yes      | `Cargo.toml` 0.12.0; the lock resolves all three crates |
+| Check nested environment keys          | No       | no `CsvEnv` or environment loader                       |
+| Review CLI and key precedence          | No       | no `load` or merge call                                 |
+| Handle missing required values         | No       | no derived loaders; clap enforces the required operand  |
+| Update subcommand bounds               | No       | no `SubcmdConfigMerge` or typed subcommand loader       |
+| Check explicit configuration selectors | No       | no `ConfigDiscovery` or `ConfigDiscoveryBuilder`        |
+| Review Windows path shapes             | No       | no injected `EnvSource` or discovery                    |
+| Check very deep `extends` chains       | No       | no configuration files are loaded                       |
+| Correct nested `cli(...)` keys         | No       | only `prefix` and `localization_base` are used          |
+| Update metadata construction           | No       | no `DocMetadata`, `AgentCommand`, or profile literals   |
+| Update roff helper calls               | No       | no `cargo_orthohelp` dependency or calls                |
+| Review generated documentation         | No       | no generated docs; the `insta` snapshot is unchanged    |
+| Adopt per-field environment parsers    | No       | no manual `CsvEnv` composition                          |
+| Adopt structured output                | No       | no command metadata                                     |
+| Adopt profile redaction                | No       | no profiles                                             |
+| Adopt skill-manifest validation        | No       | no skill manifests                                      |
+| Adopt the Cargo subcommand template    | No       | not a `cargo <name>` tool                               |
+| Adopt Fluent isolation opt-out         | Deferred | additive; the default preserves existing output (D3)    |
+| Review CLI spelling opt-outs           | No       | no `cli_long` or `cli_short` attributes                 |
+
+_Table 1: Migration-guide applicability at the published head._
 
 ## Verification plan
 
@@ -820,6 +884,8 @@ final:  make check-fmt      -> 22 files unchanged
                                doctests 2 passed, 3 ignored
         make test-workflow-contracts -> CV-005 ok; 6 pytest passed
         make nixie          -> all diagrams validated
+locked: cargo nextest run --all-targets --all-features --locked
+        -> 191/191 passed, 0 skipped (compile_time 132.9s)
 ```
 
 Tag resolution and document digests:

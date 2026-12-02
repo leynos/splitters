@@ -1,0 +1,7 @@
+# The compile-time fixture test builds a separate trybuild target tree. Under
+# coverage instrumentation on hosted runners that build consumes most of
+# nextest's default 180-second termination window, so this one test gets a
+# larger budget without relaxing the timeout for the rest of the suite.
+[[profile.default.overrides]]
+filter = 'test(/compile_time::the_declaration_derives_keep_their_compile_time_contracts/)'
+slow-timeout = { period = "120s", terminate-after = 10 }

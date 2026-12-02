@@ -349,7 +349,10 @@ one explicit clap argument identifier that `ortho_config` rejects. The
 1.0.125; refresh it with
 `TRYBUILD=overwrite cargo test --test cli compile_time` when either version
 changes, and review the new expectation before accepting it. ADR-0001 records
-this ownership boundary.
+this ownership boundary. The fixture test builds a separate `trybuild` target
+tree, which can exceed nextest's default 180-second termination window under
+coverage instrumentation, so `.config/nextest.toml` gives only that test a
+larger slow-timeout; the rest of the suite keeps the default.
 
 `tests/ortho_config_version.rs` is the dependency contract test. It reads
 `Cargo.toml` and `Cargo.lock` through `cap_std` handles and asserts that the
