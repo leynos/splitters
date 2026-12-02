@@ -5,13 +5,15 @@ application. OrthoConfig describes settings as a Rust struct, then loads that
 struct from defaults, a configuration file, environment variables, and
 command-line arguments.
 
-This guide is for application authors using OrthoConfig v0.11.0. It starts with
-a small working CLI and grows it one practical task at a time. Each section
-builds on the ones before it, so reading in order works well, but every section
-also stands on its own. Stop as soon as the application has what it needs.
+This guide is for application authors using OrthoConfig v0.12.0. Start with
+[installation](#install-orthoconfig) and the
+[first layered CLI](#build-the-first-layered-cli) to see one setting travel
+from Rust to a file, an environment variable, and a flag. If the application
+already uses OrthoConfig, start with the
+[v0.12.0 migration guide](v0-12-0-migration-guide.md).
 
-Every example in this guide is compiled, run, or parsed by the project's test
-suite, so the code shown here is known to work with the release it describes.
+The test suite reads the examples from this guide so that changes to the
+published code, data and command output are checked against the implementation.
 
 ## Find the right section
 
@@ -24,6 +26,7 @@ straight to a task.
 | Start   | Read settings from files and environment variables     | [See the configuration surface](#see-the-configuration-surface)                                                                                                   |
 | Start   | Turn a configured boolean off for one run              | [Switch a boolean off](#switch-a-boolean-off-from-the-command-line)                                                                                               |
 | Shape   | Combine lists and maps across sources                  | [Merge lists and maps](#merge-lists-and-maps)                                                                                                                     |
+| Shape   | Document a handwritten parser's flags                  | [Handwritten-parser flags](#document-a-handwritten-parser-without-inventing-flags)                                                                                |
 | Shape   | Choose the flag and filenames used for discovery       | [Make discovery match the application](#make-discovery-match-the-application)                                                                                     |
 | Shape   | Offer `--profile staging` style overlays               | [Switch between named profiles](#switch-between-named-profiles)                                                                                                   |
 | Shape   | Layer system, user, and project files                  | [Control file layers](#control-which-configuration-files-become-layers)                                                                                           |
@@ -42,15 +45,16 @@ _Table 1: Tasks covered by this guide and where to find them._
 
 ## Install OrthoConfig
 
-OrthoConfig needs Serde to turn merged values into the application's
-configuration type. Add `clap` when the application defines its own command or
-subcommand parser:
+Start in a Cargo binary project. To create one, run `cargo new acme` and open
+the new directory. Add these entries to its `Cargo.toml`. Serde turns merged
+values into the configuration type, and the later subcommand examples use Clap
+to define their own parser:
 
 <!-- tested-example: guide-install -->
 ```toml
 [dependencies]
 clap = { version = "4.5", features = ["derive"] }
-ortho_config = "0.11.0"
+ortho_config = "0.12.0"
 serde = { version = "1.0", features = ["derive"] }
 ```
 
@@ -63,15 +67,15 @@ Depending on the published crate needs no special toolchain; the supported
 minimum Rust version is 1.89.0. Building OrthoConfig from a source checkout has
 extra prerequisites: the checkout pins a dated nightly toolchain, and Linux
 builds also need the `mold` linker. The
-[developers' guide](https://github.com/leynos/ortho-config/blob/v0.11.0/docs/developers-guide.md#development-build-standard)
-explains how to install and verify them.
+[developers' guide](developers-guide.md#development-build-standard) explains
+how to install and verify them.
 
 ## Build the first layered CLI
 
-Start with one struct. The `prefix` is used for environment variables and for
-the default file-discovery names. A trailing underscore is conventional and
-keeps names such as `ACME_PORT` easy to read; OrthoConfig adds one when it is
-missing.
+Replace `src/main.rs` with the following program. Its `prefix` determines the
+environment variable names and the default filenames for discovery. A trailing
+underscore is conventional and keeps names such as `ACME_PORT` easy to read;
+OrthoConfig adds one when it is missing.
 
 <!-- tested-example: guide-first-cli -->
 ```rust
@@ -101,7 +105,10 @@ fn main() -> OrthoResult<()> {
 }
 ```
 
-That one definition provides three spellings for each field:
+Run `cargo run -- --port 3000` to override the default port for one run. The
+program prints `host=127.0.0.1 port=3000 log_level=info` in a fresh project
+without other configuration. The same fields are available through three
+sources:
 
 | Rust field  | Command line     | Environment      | TOML        |
 | ----------- | ---------------- | ---------------- | ----------- |
@@ -123,6 +130,24 @@ can adapt them for a deployment, and a one-off CLI option can override both.
 [Named profiles](#switch-between-named-profiles) add one optional tier between
 files and environment variables; nothing else changes this order.
 
+A field that declares `#[serde(rename = ...)]` together with
+`#[serde(alias = ...)]` is read under either spelling. Supply the same
+top-level field under one spelling in one layer and the other spelling in a
+higher layer and the higher layer still wins: the merge removes the other
+accepted spellings accumulated from lower layers, so an aliased file value
+overrides a generated default rather than failing as a duplicate field, and
+diagnostics keep quoting the spelling you used. Supplying two different
+accepted spellings within one layer remains an error, and this override applies
+to the root configuration's own non-flattened fields. Values inside a nested
+table or supplied through a flattened child must use one spelling across
+layers: those keys keep the child's own key model, so two spellings can still
+reach deserialization and be rejected as a duplicate field.
+
+Append vectors and replacement maps are the exception to that error: a layer
+that supplies several accepted spellings for one collection keeps the canonical
+spelling's value, or the first declared alias when the canonical key is absent,
+and the other spellings are discarded.
+
 ## See the configuration surface
 
 Different sources suit different moments. Start with durable team settings in
@@ -135,19 +160,22 @@ port = 9000
 log_level = "debug"
 ```
 
-At deployment time, an environment variable can change the host without
-rewriting the file. For a one-off run, a CLI option can change the port again:
+At deployment time, `ACME_PORT` can change the port without rewriting the file.
+For a one-off run, use `--port` to override that environment value:
 
 <!-- tested-example: guide-file-run -->
 ```console
-$ ACME_HOST=api.internal cargo run -- --port 3000
-host=api.internal port=3000 log_level=debug
+$ ACME_PORT=7000 cargo run
+host=0.0.0.0 port=7000 log_level=debug
+$ ACME_PORT=7000 cargo run -- --port 3000
+host=0.0.0.0 port=3000 log_level=debug
 ```
 
-The result shows all three surfaces working together: `log_level` comes from
-TOML, `ACME_HOST` supplies `host`, and `--port` wins for `port`. The command
-uses POSIX shell syntax; in PowerShell, set `$env:ACME_HOST = "api.internal"`
-before running the same Cargo command.
+Both runs read `host` and `log_level` from the file. The first takes port
+`7000` from the environment instead of `9000` from the file. The second takes
+port `3000` from the flag. For these commands in PowerShell, set
+`$env:ACME_PORT = "7000"` and run the two Cargo commands without the leading
+assignment.
 
 ### Where files are found
 
@@ -177,6 +205,25 @@ Relative paths are resolved from the file that declares them, and parent layers
 are merged before the child, so the child overrides only what it restates.
 OrthoConfig reports a missing parent with its absolute path and the referencing
 file, so the failure is actionable.
+
+On Windows, a drive-relative value such as `extends = "C:base.toml"` is
+rejected with an error naming the declaring file. Windows would resolve that
+form against the drive's own process working directory, not the declaring
+file's directory, so the parent could come from outside the tree you selected.
+If your configuration used this form, name the parent as an absolute path, or
+relative to the declaring file, to make the target explicit.
+
+Chains are resolved iteratively and bounded: a single chain may name at most
+`ortho_config::MAX_EXTENDS_DEPTH` files, counting the file you load. A longer
+chain fails with `OrthoError::ExtendsDepthExceeded`, which names the limit and
+the chain resolved so far, before the file that would exceed it is read. The
+bound counts files, not bytes, so each admitted file may still be large.
+
+A chain that loops back to a file it already contains is reported as
+`OrthoError::CyclicExtends` with the offending path sequence, including when
+the repeat is detected at the depth limit. A loop whose closing edge would only
+be reachable beyond the limit is reported as the depth violation instead,
+because the extra file is rejected before its `extends` value is read.
 
 ## Merge lists and maps
 
@@ -254,6 +301,67 @@ source should swap the whole collection rather than add to it. Choose the
 policy deliberately when operators may combine file, environment, and CLI
 values; an unsupported pairing, such as `keyed` on a `Vec`, is a compile-time
 error.
+
+## Document a handwritten parser without inventing flags
+
+The generated parser accepts every flag the derive derives, so for
+`#[derive(OrthoConfig)]` alone a derived spelling is always a real one. The
+documentation-only consumers of the same metadata are a different story: a
+downstream binary usually parses its command line by hand, and the generated
+metadata is then the only description of that parser. When the two disagree,
+the man page advertises flags the binary rejects.
+
+Disable an unwanted spelling by assigning `false`. Both the flat keys and the
+nested `cli(...)` group accept it.
+
+<!-- tested-example: guide-cli-spelling-opt-out -->
+```rust
+use ortho_config::{OrthoConfig, OrthoResult};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Deserialize, Serialize, OrthoConfig)]
+#[ortho_config(prefix = "BUILD_")]
+struct Config {
+    /// Default build targets used when none are specified on the command line.
+    #[ortho_config(cli_long = "default-target", cli_short = false)]
+    default_targets: Option<String>,
+}
+
+fn main() -> OrthoResult<()> {
+    let config = Config::load()?;
+    println!("target={:?}", config.default_targets);
+    Ok(())
+}
+```
+
+The generated parser accepts `--default-target`, and rejects both the
+`--default-targets` it would otherwise derive from the field name and the `-d`
+it would take from that name's first letter. The documentation metadata reports
+`long: Some("default-target")` with `short: None`, so a renderer prints only
+the flag that exists. `cli_long = false` does the same for the long spelling,
+leaving the derived short.
+
+These three states are distinct:
+
+- the key is absent, and the spelling is derived;
+- the key names a literal, and that spelling is used;
+- the key is `false`, and the spelling is disabled.
+
+Omitting the key is how you ask for a derived spelling. `true` is rejected with
+a diagnostic that says so, because one spelling cannot mean "derive it" as well
+as "reject it".
+
+Disabling both spellings makes the field configuration-only, exactly like
+`skip_cli`: the parser carries no argument for it, and files and environment
+variables still supply it. Either spelling is enough to keep the field on the
+command line. The one exception is a root `config_path` field, which must keep
+at least one spelling: discovery reads the parsed argument unconditionally, so
+disabling both is a compile error rather than configuration-only behaviour.
+
+The nested `cli(...)` group accepts a closed set of keys: `long`, `short`,
+`value_name`, and `hide_in_help`. An unknown key such as `cli(no_short)` is a
+compile error naming the accepted set, so a guess at an opt-out spelling cannot
+be accepted and silently ignored.
 
 ## Switch a boolean off from the command line
 
@@ -372,8 +480,27 @@ describes the same contract.
 Applications that drive discovery by hand use `ConfigDiscovery` directly.
 `ConfigDiscovery::load_first` distinguishes three outcomes. `Ok(Some(...))`
 contains the first successfully parsed candidate. `Ok(None)` means discovery
-had no candidates to try. `Err(...)` means candidates existed but none loaded
-successfully; surface or map that error rather than treating it as absence:
+had no candidates to try, or every candidate was optional and absent.
+`Err(...)` means a required candidate failed, or no candidate loaded while an
+optional candidate recorded an error; surface or map that error rather than
+treating it as absence.
+
+A required candidate is stricter than an ordinary one. A path added with
+`ConfigDiscoveryBuilder::add_required_path`, or a non-empty path selected by the
+`env_var(...)` selector, must load. Its missing, unreadable, malformed,
+disabled-format, or `extends` error is returned even when a later optional
+candidate loaded successfully. A relative selector the environment source
+cannot anchor is also a required failure: discovery never falls back to the
+process's working directory. A path is read as spelled, so a file whose name is
+not valid Unicode is opened natively rather than through a lossy
+replacement-character alias.
+
+An **empty path** passed to `add_required_path` names no file and is itself a
+required failure, rather than a candidate that is quietly skipped: otherwise a
+fallback would load and the caller would never learn that the path they made
+mandatory was unusable. This is deliberately different from an unset or empty
+_selector_ value, which selects nothing and does not fail closed. Automatic
+discovery candidates remain optional.
 
 <!-- tested-example: guide-load-first-outcomes -->
 ```rust
@@ -656,7 +783,7 @@ already work in that format:
 <!-- tested-example: guide-yaml-install -->
 ```toml
 [dependencies]
-ortho_config = { version = "0.11.0", features = ["yaml"] }
+ortho_config = { version = "0.12.0", features = ["yaml"] }
 ```
 
 YAML uses YAML 1.2 semantics: legacy words such as `yes` and `on` remain
@@ -725,8 +852,7 @@ name, and the field.
 For an enum with many variants, derive `SelectedSubcommandMerge` on the enum
 and call `load_globals_and_merge_selected_subcommand`. The generated match
 keeps the entry point small; the
-[Hello World example](https://github.com/leynos/ortho-config/tree/v0.11.0/examples/hello_world)
-uses this pattern.
+[Hello World example](../examples/hello_world/) uses this pattern.
 
 ### Let files override clap defaults
 
@@ -746,7 +872,7 @@ default from an explicit command-line value; without it, values in the parsed
 struct are treated as command-line input. The subcommand merge starts from the
 struct's `Default` implementation, so implement `Default` to agree with the
 clap defaults. The
-[v0.10.0 migration guide](https://github.com/leynos/ortho-config/blob/v0.11.0/docs/v0-10-0-migration-guide.md#infer-parser-faithful-string-defaults)
+[v0.10.0 migration guide](v0-10-0-migration-guide.md#infer-parser-faithful-string-defaults)
 has a complete, tested example using `load()`.
 
 ### Keep parse-only commands separate
@@ -832,9 +958,196 @@ The wrapper is CLI entry-point structure, not configuration loading. It does
 not change OrthoConfig's merge precedence and it does not add a second
 configuration-loading pathway.
 
-Derive-based callers do not need the helper. Wrap the `Args` struct in a
-single-variant `#[command(subcommand)]` enum, as `cargo-orthohelp` does in
+### Derive-based template
+
+Derive-based callers do not need the helper. The template below wraps the
+existing `clap::Args` options struct in a single-variant
+`#[command(subcommand)]` enum, as `cargo-orthohelp` does in
 `cargo-orthohelp/src/cli/mod.rs`.
+
+Name the installed binary `cargo-demo`; the dependency recipe sets the package
+name, so Cargo builds that binary from `src/main.rs`:
+
+<!-- tested-example: guide-cargo-derive-dependencies -->
+```toml
+[package]
+name = "cargo-demo"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ortho_config = "0.12.0"
+clap = { version = "4.5", features = ["derive"] }
+serde = { version = "1.0", features = ["derive"] }
+tracing = "0.1"
+tracing-subscriber = "0.3"
+```
+
+Install the example with `cargo install --path .`. Cargo installs binaries into
+the `bin` directory of its install root, which is `~/.cargo/bin` by default and
+`$CARGO_INSTALL_ROOT/bin` when that variable is set. That directory must be on
+`PATH` for `cargo demo` to find `cargo-demo`. The package name, `bin_name`, and
+the `Demo` variant must agree: `cargo demo` looks for `cargo-demo` and passes
+`demo` as `argv[1]`.
+
+The complete program derives the wrapper, parses the arguments, and dispatches
+to the existing options struct:
+
+<!-- tested-example: guide-cargo-derive-subcommand -->
+```rust
+use clap::{Args, Parser, Subcommand};
+
+#[derive(Parser)]
+#[command(name = "cargo", bin_name = "cargo-demo")]
+struct Cli {
+    #[command(subcommand)]
+    command: CargoSubcommand,
+}
+
+#[derive(Subcommand)]
+enum CargoSubcommand {
+    Demo(DemoArgs),
+}
+
+#[derive(Args)]
+struct DemoArgs {
+    /// Print additional diagnostics.
+    #[arg(long)]
+    verbose: bool,
+}
+
+fn main() {
+    tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::DEBUG)
+        .without_time()
+        .with_ansi(false)
+        .with_target(false)
+        .with_writer(std::io::stderr)
+        .init();
+
+    let cli = Cli::parse();
+    match cli.command {
+        CargoSubcommand::Demo(args) => {
+            tracing::debug!(verbose = args.verbose, "Cargo subcommand accepted");
+            // Hand `args` to the rest of the application.
+        }
+    }
+}
+```
+
+Cargo runs `cargo demo --verbose` by executing `cargo-demo` with `demo` as
+`argv[1]`, so argv is `["cargo-demo", "demo", "--verbose"]`. Direct invocation
+must supply the same token: `cargo-demo demo --verbose`. A flat
+`cargo-demo --verbose` fails because it omits the required subcommand.
+`argv[0]` is the executable path, and the subcommand token is the first
+positional argument.
+
+The annotation separates two names. `name = "cargo"` describes the synthetic
+parent command, while `bin_name = "cargo-demo"` names the installed binary that
+help displays. Help therefore renders `Usage: cargo-demo <COMMAND>` at the top
+level and `Usage: cargo-demo demo [OPTIONS]` for the inner command. The
+hand-built helper uses the Cargo dispatch spelling instead:
+`Usage: cargo <COMMAND>` and `Usage: cargo demo [OPTIONS]`. Both accept Cargo's
+injected token; only the usage spelling differs.
+
+Parsing produces
+`Cli { command: CargoSubcommand::Demo(DemoArgs { verbose }) }`. Match
+`Cli.command`, as the example does, and pass `DemoArgs` to the rest of the
+application.
+
+The wrapper is entry-point structure, not configuration loading. It does not
+change OrthoConfig's merge precedence: defaults, then files, then the optional
+selected profile, then environment variables, then explicit command-line
+arguments. Do not call `OrthoConfig::load()` after parsing to discard Cargo's
+injected token; that reparses the same process arguments and does not remove
+the required subcommand.
+
+The example installs a `tracing` subscriber before parsing so the debug event
+at the dispatch boundary is visible without `RUST_LOG`. Cargo normally passes
+its environment to the external binary; the documentation test runner clears
+the child environment for determinism, so the example must not depend on
+inherited variables. The event records `verbose=true` or `verbose=false`,
+proving that the option reached the struct. Production applications own their
+subscriber configuration;
+[Add production diagnostics](#add-production-diagnostics) shows the
+application-side set-up.
+
+### Load configuration for the selected command
+
+The template above stops at parsing. To merge configuration as well, extend
+`DemoArgs` so it satisfies `SubcmdConfigMerge`: derive `Parser` (which subsumes
+`Args` and supplies the `CommandFactory` implementation the merge needs),
+`Deserialize`, `Serialize`, `Default`, and `OrthoConfig`. The complete
+adaptation keeps the same wrapper and adds the merge call:
+
+<!-- tested-example: guide-cargo-derive-merge -->
+```rust
+use clap::error::ErrorKind;
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
+use ortho_config::{OrthoConfig, OrthoResult, SubcmdConfigMerge};
+use serde::{Deserialize, Serialize};
+
+#[derive(Parser)]
+#[command(name = "cargo", bin_name = "cargo-demo")]
+struct Cli {
+    #[command(subcommand)]
+    command: CargoSubcommand,
+}
+
+#[derive(Subcommand)]
+enum CargoSubcommand {
+    Demo(DemoArgs),
+}
+
+#[derive(Debug, Default, Parser, Deserialize, Serialize, OrthoConfig)]
+#[command(name = "demo")]
+#[ortho_config(prefix = "CARGO_DEMO_")]
+struct DemoArgs {
+    /// Print additional diagnostics.
+    #[arg(long, default_value_t = false)]
+    #[ortho_config(cli_default_as_absent)]
+    verbose: bool,
+}
+
+fn main() -> OrthoResult<()> {
+    tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::DEBUG)
+        .without_time()
+        .with_ansi(false)
+        .with_target(false)
+        .with_writer(std::io::stderr)
+        .init();
+
+    let matches = Cli::command().get_matches();
+    let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|error| error.exit());
+    match cli.command {
+        CargoSubcommand::Demo(args) => {
+            let inner = matches.subcommand_matches("demo").unwrap_or_else(|| {
+                Cli::command()
+                    .error(ErrorKind::MissingSubcommand, "demo is required")
+                    .exit()
+            });
+            let config = args.load_and_merge_with_matches(inner)?;
+            tracing::debug!(verbose = config.verbose, "Cargo subcommand merged");
+        }
+    }
+    Ok(())
+}
+```
+
+`load_and_merge_with_matches` takes the inner `ArgMatches`, so it can tell an
+explicit `--verbose` from clap's default. That distinction matters for a flag:
+plain `load_and_merge()` serializes every field, so an omitted `--verbose`
+contributes `false` and would override a file or environment value. Marking the
+field `#[ortho_config(cli_default_as_absent)]` and merging with the matches
+excludes the default unless the user supplied the flag.
+[Let files override clap defaults](#let-files-override-clap-defaults) covers
+the attribute in more detail.
+
+Subcommand settings live under the `cmds` namespace, so this example reads
+`CARGO_DEMO_CMDS_DEMO_VERBOSE` from the environment and `[cmds.demo] verbose`
+from a configuration file. The parsed `DemoArgs` supplies the command-line
+layer of that merge.
 
 ### Binary-level obligations
 
@@ -895,7 +1208,7 @@ fn write_augmented_clap_error(error: &clap::Error) -> std::io::Result<()> {
   application-side set-up.
 
 The design rationale is recorded in
-[ADR-0004](https://github.com/leynos/ortho-config/blob/v0.11.0/docs/adrs/adr-0004-cargo-external-subcommand-entry-point.md).
+[ADR-0004](adrs/adr-0004-cargo-external-subcommand-entry-point.md).
 
 ## Handle errors at the application boundary
 
@@ -930,6 +1243,209 @@ them. `OrthoError::try_aggregate` combines independent validation failures
 without inventing an error for an empty collection. The result extension traits
 `OrthoResultExt`, `OrthoMergeExt`, and `ResultIntoFigment` keep conversions
 explicit at integration boundaries.
+
+An `extends` chain has three failure shapes, each with its own variant:
+`OrthoError::File` for a missing or unreadable file, which names the resolved
+path and the referencing file; `OrthoError::CyclicExtends` for a loop, which
+lists the chain and the repeated path; and `OrthoError::ExtendsDepthExceeded`
+for a chain longer than `ortho_config::MAX_EXTENDS_DEPTH`, which names the
+limit and the chain resolved so far. The depth error is a resource bound:
+resolution stops before the loader can tell whether the chain would also have
+closed into a loop, so shorten the chain before looking for a repeated file.
+
+### Recover from missing required values
+
+A field is required when it is not an `Option`, has no explicit or inferred
+default, and carries no Serde default at the field or container level. Three
+exceptions refine that rule. An `Option<T>` carrying `deserialize_with` or
+`with` is required unless a Serde default applies, because the custom
+deserializer, not the declared type, decides what absence means. A
+`#[serde(default)]` on a flattened field does not rescue a required child: the
+flatten composes the child's own requirement schema at the current level. And
+an explicit `#[ortho_config(default = ...)]` supplies its value only to the
+loader of the type that declares it: a nested type's default is materialized by
+that type's own loader, which a parent composing it never runs, so the parent
+reports the key and expects the caller to supply it.
+
+Serde-skipped fields (`#[serde(skip)]` and `#[serde(skip_deserializing)]`) are
+outside this rule. The loader never reads them, so their absence is never
+reported, whatever their type.
+
+When required values are absent, the loader returns
+`OrthoError::MissingRequiredValues` with every missing value in declaration
+order, rather than reporting only the first one that Serde notices:
+
+<!-- tested-example: guide-missing-values-output -->
+```plaintext
+Missing required configuration for `acme`
+
+The following value(s) are missing:
+  - `reference`
+  - `database.host`
+
+Please provide them using one of the following methods, in order of precedence:
+  1. Command-Line Argument:
+     --reference <value>
+  2. Environment Variable:
+     ACME_REFERENCE=<value>
+     ACME_DATABASE__HOST=<value>
+  3. Configuration File:
+     reference = "<value>"
+     [database]
+     host = "<value>"
+```
+
+The complete report is guaranteed for a merged document that JSON can
+represent, which is every document a file, environment, or command-line layer
+can build. A selected subcommand merges through Figment, and its finish step
+projects the merged document into JSON so the collector can walk it. A document
+JSON cannot represent, such as one carrying a `u128` above `u64::MAX` that the
+type's own `Default` seeded, falls back to the raw extraction rather than
+failing a load that works: enumeration is skipped for that document alone, and
+a genuinely absent required value there surfaces through the earlier
+deserialization error, which names the first missing field. No loadable
+configuration is rejected because of the fallback.
+
+Each entry lists only the routes the real loader accepts. A field renamed with
+`#[serde(rename = ...)]`, a field marked `skip_cli`, and a leaf inside a nested
+object have no command-line route, so no flag is advertised for them. A nested
+object with no required descendants is reported as the object itself and
+rendered as a file table. Supplying a value through any advertised route clears
+that entry and leaves the rest of the report intact, so a caller can correct
+the configuration one step at a time.
+
+An accepted `#[serde(alias = ...)]` is honoured: the report repeats whichever
+spelling the merged configuration used, so the advertised route populates the
+key that is really read. When the same value arrives under both its canonical
+key and an alias, no entry is reported for it. Serde rejects the duplicate, or
+reports the incomplete value's own missing field, and that error is left as it
+is, because supplying the advertised leaf would leave both spellings in place.
+
+A selected subcommand is covered too, and its routes name that command's
+namespace rather than the struct's own prefix and file root. For the `serve`
+command in
+[Give each subcommand its own settings](#give-each-subcommand-its-own-settings),
+a missing required value is advertised as `ACME_SERVE_CMDS_SERVE_<FIELD>` and
+`cmds.serve.<field>`, which is exactly what that loader reads. Only the
+selected variant contributes requirements; the other variants are never
+consulted. A field's `#[ortho_config(default = ...)]` does not excuse its
+absence here: these loaders never run the declaring type's defaults struct, so
+the value must arrive through a file, the environment, or a clap default the
+flag materializes. That is the plain reading. The matches-aware entry points
+add one layer ahead of file and environment: they seed the merged document with
+the type's own `Default`, so a value that `T::default()`'s serialization
+carries counts as supplied and is not reported. The raw `DeserializeOwned`
+subcommand helpers, and their `_with_sources` forms, keep the earlier behaviour
+and produce no report, because they never learn which type's schema to walk.
+The single-environment methods `load_and_merge_with_env` and
+`load_and_merge_with_matches_with_env` do report, since the type they load
+carries a derived schema.
+
+The payload carries key paths and routes, never configuration values, so
+rendering the error cannot leak a secret. Match the variant when an application
+wants to present the report itself:
+
+<!-- tested-example: guide-missing-values -->
+```rust
+use ortho_config::{OrthoConfig, OrthoError};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Deserialize, OrthoConfig)]
+#[ortho_config(prefix = "ACME_")]
+struct Config {
+    reference: String,
+    #[ortho_config(nested, skip_cli)]
+    database: Database,
+}
+
+#[derive(Debug, Deserialize, Serialize, ortho_config::RequiredConfigSchema)]
+struct Database {
+    host: String,
+}
+
+fn main() {
+    match Config::load_from_iter(["acme"]) {
+        Ok(config) => println!(
+            "reference={} host={}",
+            config.reference, config.database.host
+        ),
+        Err(error) => match error.as_ref() {
+            OrthoError::MissingRequiredValues(report) => {
+                eprint!("{report}");
+                std::process::exit(2);
+            }
+            other => eprintln!("configuration error: {other}"),
+        },
+    }
+}
+```
+
+The library never exits on its own. A consumer decides whether a missing value
+is fatal, retryable, or recoverable from a prompt.
+
+### Report requirements inside nested types
+
+A child type takes part in requirement reporting only when both halves of the
+opt-in are present: derive `RequiredConfigSchema` on the child, and mark the
+parent field with `#[ortho_config(nested)]`. Add `skip_cli` when the object
+type has no clap value parser for the generated argument, because the CLI
+builder emits an argument for every field it does not skip. The marker
+describes the parent field, never the child type.
+
+<!-- tested-example: guide-nested-requirements -->
+```rust
+use ortho_config::{OrthoConfig, OrthoError, RequiredConfigSchema};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Deserialize, Serialize, RequiredConfigSchema)]
+struct Database {
+    host: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, OrthoConfig)]
+#[ortho_config(prefix = "APP_")]
+struct AppConfig {
+    #[ortho_config(nested, skip_cli)]
+    database: Database,
+}
+
+fn main() {
+    match AppConfig::load_from_iter(["acme"]) {
+        Ok(config) => println!("host={}", config.database.host),
+        Err(error) => match error.as_ref() {
+            OrthoError::MissingRequiredValues(report) => {
+                let missing: Vec<String> = report
+                    .items()
+                    .iter()
+                    .map(|item| item.path().render())
+                    .collect();
+                println!("missing={}", missing.join(","));
+            }
+            other => eprintln!("configuration error: {other}"),
+        },
+    }
+}
+```
+
+Run against an empty configuration, this prints `missing=database.host`.
+
+Only a marked child contributes requirements. An unmarked child contributes no
+internal keys, so the report names the parent field as a single value and the
+child's leaves stay invisible to it; a leaf-level absence inside a value that
+is present then surfaces through Serde's own error. An absent optional parent
+deactivates its whole subtree, because no value can reach a child the parent
+does not have, while a required parent still reports its required descendants.
+
+`RequiredConfigSchema` is the derive for nested types. It records the type's
+own field keys and requiredness and does nothing else: it creates no CLI, no
+loader, and no discovery policy, so a child never needs `OrthoConfig` merely to
+expose a schema. Do not combine it with `#[derive(OrthoConfig)]` on the same
+type, because the configuration root's derive already emits the implementation
+and adding both produces a duplicate-implementation error. See
+[subcommand loader migration](v0-12-0-migration-guide.md#update-subcommand-bounds)
+for the corresponding trait bounds. See the
+[requirement-schema contract](developers-guide.md#the-manual-requirement-schema-contract)
+when implementing the trait by hand.
 
 ## Localize help and parse failures together
 
@@ -967,6 +1483,91 @@ Swap in `FluentLocalizer` for translated catalogues. Use
 identifiers must use an explicit root rather than the binary name. Missing
 translations fall back to the original `clap` text and emit a warning event, so
 users still receive a useful error.
+
+A missing-subcommand translation interpolates `valid_subcommands`. Two sources
+can supply it, in a fixed order. When `clap` puts a nonempty `ValidSubcommand`
+value on the error, that value is forwarded unchanged, so the translated list
+matches the stock diagnostic exactly, including any names `clap` itself chose
+to supply. Otherwise the formatter falls back to the direct subcommands of the
+command tree and lists only those that are visible, skipping commands marked
+`hide`. That matters where `clap` supplies no context, such as the
+`FromArgMatches` conversion path: stock help never shows a hidden command, so a
+fallback message must not introduce one. The formatter does not sanitize the
+`clap`-supplied value, and the usage tail reattached after the translated line
+is `clap`'s own output, which this crate does not rewrite. When neither source
+yields a name, the placeholder is absent, the catalogue cannot format the
+message, and the original `clap` error is returned.
+
+### Remove Unicode isolation marks from localized output
+
+Fluent isolates substituted values with two invisible characters: U+2068 FIRST
+STRONG ISOLATE and U+2069 POP DIRECTIONAL ISOLATE. A localized missing-argument
+error therefore carries an outer mark on each side of the interpolated value,
+where unlocalized copy has none. Isolation applies while it is enabled and the
+message interleaves literal text with a variable or another non-literal
+expression; a pattern that is a single placeable, such as `name = { $name }`,
+and a direct message reference, term reference, or string literal all receive
+no outer marks, though a referenced message may add its own marks inside its
+own pattern. The marks keep right-to-left substitutions in the intended order
+inside left-to-right copy, but they also cause trouble:
+
+- some terminals, fonts, and log viewers draw them as boxes or question marks;
+- they defeat `grep`, exact string comparison, and snapshot assertions on
+  diagnostics;
+- they travel into captured logs and continuous integration output.
+
+`FluentLocalizerBuilder::with_use_isolating(false)` removes the marks from both
+the consumer catalogue and the embedded defaults, so the built-in clap error
+copy loses them too. Leaving the setting unset changes nothing: catalogues
+built from resource strings keep Fluent's `true` default, and a prebuilt
+consumer bundle keeps whatever it chose—including a bundle that turned
+isolation off. The example below opts out explicitly:
+
+<!-- tested-example: guide-localization-isolation -->
+```rust
+use clap::{ColorChoice, CommandFactory, Parser};
+use ortho_config::{
+    FluentLocalizer, LocalizeCmd, NoOpLocalizer, langid, localize_clap_error,
+};
+
+#[derive(Debug, Parser)]
+#[command(name = "acme", bin_name = "acme", color = ColorChoice::Never)]
+struct Cli {
+    /// File to read.
+    path: String,
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let localizer = FluentLocalizer::builder(langid!("en-US"))
+        .with_use_isolating(false)
+        .try_build()?;
+
+    let command = Cli::command().localize(&NoOpLocalizer::new());
+    let error = match command.try_get_matches_from(["acme"]) {
+        Ok(_) => return Err("the required positional should be missing".into()),
+        Err(error) => error,
+    };
+    let message = localize_clap_error(error, &localizer).to_string();
+    let first_line = message
+        .lines()
+        .next()
+        .ok_or("the localized error should have a message line")?;
+    println!("{first_line}");
+    Ok(())
+}
+```
+
+The program prints the first line of the localized error:
+
+<!-- tested-example: guide-localization-isolation-output -->
+```plaintext
+error: Missing required argument: <PATH>
+```
+
+Isolation protects right-to-left values, so weigh the risk before disabling it:
+a catalogue that interpolates right-to-left text into left-to-right copy may
+render in the wrong visual order without the marks. The option controls one
+Fluent formatting setting and is not general bidirectional sanitization.
 
 ### Use the generated message identifiers
 
@@ -1075,9 +1676,18 @@ use ortho_config::{ConfigDiscovery, MapEnv};
 use std::sync::Arc;
 
 fn main() {
+    // A fully qualified selector names one fixed location. A relative one
+    // would also work, anchored to the source's working directory, but on
+    // Windows a drive-less rooted path such as `/srv/acme/server.toml`
+    // would take the drive of whichever directory that is.
+    let selector = if cfg!(windows) {
+        r"C:\srv\acme\server.toml"
+    } else {
+        "/srv/acme/server.toml"
+    };
     let environment = Arc::new(
         MapEnv::new()
-            .with_var("ACME_CONFIG", "/srv/acme/server.toml")
+            .with_var("ACME_CONFIG", selector)
             .with_var("HOME", "/home/tester"),
     );
 
@@ -1089,9 +1699,9 @@ fn main() {
 
     assert_eq!(
         discovery.candidates().first().map(|path| path.as_path()),
-        Some(std::path::Path::new("/srv/acme/server.toml"))
+        Some(std::path::Path::new(selector))
     );
-    println!("candidate=/srv/acme/server.toml");
+    println!("candidate={selector}");
 }
 ```
 
@@ -1237,6 +1847,29 @@ process working directory, so a hermetic test sets one explicitly, along with
 `XDG_CONFIG_HOME`, `XDG_CONFIG_DIRS` and `HOME` when it must exclude host
 configuration directories.
 
+Every path the environment names resolves against that directory unless it is
+already absolute. On Windows, two shapes are neither absolute nor plainly
+relative, and neither consults the process:
+
+- A drive-less rooted path such as `\config.toml` or `/users/x` takes the
+  injected directory's drive, UNC share, or verbatim prefix. Pin a fully
+  qualified directory — `C:\workspace`, not `\workspace` — so the drive is the
+  test's own choice. A directory with no prefix of its own cannot supply one,
+  so a drive-less rooted path is refused rather than left to the process's
+  drive. (`C:workspace` has a prefix even though it is incomplete, so it does
+  supply the drive.)
+- A drive-relative path such as `C:config.toml` cannot be anchored, because
+  Windows would resolve it against that drive's current directory, which is
+  process state the injected directory cannot name. A **configuration-path
+  selector** naming one is a required failure: discovery records a required
+  error, and only the selector-state telemetry calls it `dropped`. A `HOME`
+  naming one is left unnamed rather than falling back to `USERPROFILE`.
+
+Subcommand path discovery has no working directory to anchor against, so it
+treats both shapes as unusable and moves on to the next location in its home
+ladder. On Unix-likes `/x` is absolute, so neither shape arises. See
+[ADR-0029](adrs/adr-0029-windows-path-shapes-in-injected-working-directories.md).
+
 ### Compose layers without deserializing
 
 When layer composition is needed without deserializing a configuration,
@@ -1330,6 +1963,136 @@ Injection into `CsvEnv` uses `ScanEnvSource`, the merge-layer path completed
 under [#412](https://github.com/leynos/ortho-config/issues/412); supplying the
 merge layer through `EnvSource` remains out of scope, because that path
 requires enumeration, which `EnvSource` deliberately does not offer.
+
+### Merge nested environment variables
+
+Variables that share a parent are deep-merged, so sibling keys coexist instead
+of replacing one another. With `split("__")`, both of these contribute to the
+same `database` object:
+
+<!-- tested-example: guide-csv-env-siblings -->
+```plaintext
+APP_DATABASE__URL=postgres://localhost/app
+APP_DATABASE__POOL_SIZE=8
+```
+
+The rules apply at every depth: objects merge recursively, a key set by only
+one variable is inserted, and two scalar values at the same key take the later
+value. That leaf rule inherits Figment's own precedence and is the one case
+where enumeration order can change the result, so give each leaf a single
+source. Three-level keys such as `APP_DATABASE__POOL__MIN` and
+`APP_DATABASE__POOL__MAX` therefore merge under the shared `database.pool`
+parent, and a CSV value such as `APP_DATABASE__HOSTS=primary,replica` becomes
+an array beside its sibling leaves.
+
+A parent cannot be both a scalar and an object. Setting `APP_DATABASE` to a
+plain value while another variable sets `APP_DATABASE__URL` is rejected rather
+than resolved by whichever variable the platform enumerates last:
+
+<!-- tested-example: guide-csv-env-collision -->
+```plaintext
+environment key `database` conflicts: found object and string
+```
+
+The diagnostic names the dotted key path and both conflicting types. Figment
+may append the provider's key interpolation. That interpolation uppercases each
+path part and joins them with dots, so it yields `DATABASE`, not the source
+variable `APP_DATABASE__URL`. Resolve the conflict by removing whichever
+variable is unintended, or by renaming one side so the parent and the leaf no
+longer overlap.
+
+The stable diagnostic covers each object/leaf pair. When several independent
+conflicts exist, the error names the first one encountered, so the reported key
+can vary between runs even though every run fails.
+
+### Give one environment field its own value parser
+
+`CsvEnv` applies one scalar rule to every value by default: `true` and `false`
+(any ASCII case) become Booleans, other text is tried as a number or structured
+value, and anything left is a string. When a field needs a different rule, such
+as a Boolean that also accepts `1` and `0`, register a parser for that field's
+normalized configuration path:
+
+<!-- tested-example: guide-csv-env-value-parser -->
+```rust
+use ortho_config::figment::Figment;
+use ortho_config::figment::error::Error;
+use ortho_config::figment::value::Value;
+use ortho_config::{CsvEnv, MapEnv};
+use serde::Deserialize;
+use std::sync::Arc;
+
+/// Accept only the exact spellings `true`, `false`, `1`, and `0`.
+fn strict_bool(raw: &str) -> Result<Value, Error> {
+    match raw {
+        "true" | "1" => Ok(true.into()),
+        "false" | "0" => Ok(false.into()),
+        other => Err(Error::from(format!(
+            "`{other}` is not an accepted Boolean spelling"
+        ))),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct Settings {
+    flag: bool,
+    jobs: usize,
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let source = Arc::new(
+        MapEnv::new()
+            .with_var("APP_FLAG", "1")
+            .with_var("APP_JOBS", "1"),
+    );
+    let provider = CsvEnv::prefixed("APP_")
+        .split("__")
+        .with_source(source)
+        .value_parser("flag", strict_bool);
+    let settings: Settings = Figment::new().merge(provider).extract()?;
+    println!("flag={} jobs={}", settings.flag, settings.jobs);
+
+    let strict_source = Arc::new(
+        MapEnv::new()
+            .with_var("APP_FLAG", "True")
+            .with_var("APP_JOBS", "1"),
+    );
+    let strict_provider = CsvEnv::prefixed("APP_")
+        .split("__")
+        .with_source(strict_source)
+        .value_parser("flag", strict_bool);
+    let error = Figment::new()
+        .merge(strict_provider)
+        .extract::<Settings>()
+        .expect_err("`True` is not an accepted strict spelling");
+    println!("rejected={}", error.path.join("."));
+    Ok(())
+}
+```
+
+The example prints `flag=true jobs=1` and then `rejected=flag`. The hook has
+these properties:
+
+- it applies to manual `CsvEnv` composition only; the generated `OrthoConfig`
+  loaders build their own environment provider and expose no derive attribute
+  for it;
+- the path is the normalized dotted key the provider emits after its prefix,
+  case, and split transforms, matched case-insensitively; whitespace inside an
+  emitted component is significant, so `database. enabled` never matches a
+  registration for `database.enabled`;
+- a registration whose path has an empty component, such as `a..b` or the
+  empty string, registers nothing rather than failing, so a mistyped path is
+  silently inert rather than an error;
+- a registered parser receives the raw, untrimmed value, so it can reject
+  surrounding whitespace that the default rule would trim; and
+- for its own path a registered parser replaces both CSV parsing and the
+  default scalar rule: it receives the whole comma-containing value rather than
+  a split list, and whatever `Value` it returns is what the layer carries, so
+  `APP_VALUES=one,two` stays one string only when the parser returns the input
+  as a string, while an unregistered path keeps its list handling.
+
+A parser failure fails the load and reports the offending key path. Registering
+the same path again replaces the earlier parser.
 
 ### Inject sources into a subcommand
 
@@ -1514,7 +2277,7 @@ that only needs Fluent lookup and formatting can depend on `ortho_l10n`
 directly and avoid configuration discovery, the derive macros, Figment, and
 Clap entirely. The types are the same ones `ortho_config` re-exports, so code
 that mixes imports from both names the same types and needs no adapter. See the
-[ortho_l10n README](https://github.com/leynos/ortho-config/blob/v0.11.0/ortho_l10n/README.md)
+[ortho_l10n README](../ortho_l10n/README.md)
 for its API.
 
 ## Add production diagnostics
@@ -1565,7 +2328,7 @@ recorder:
 <!-- tested-example: guide-metrics-install -->
 ```toml
 [dependencies]
-ortho_config = { version = "0.11.0", features = ["metrics"] }
+ortho_config = { version = "0.12.0", features = ["metrics"] }
 ```
 
 The feature emits bounded counters for discovery, merging, and subcommand path
@@ -1586,7 +2349,7 @@ that alias, which is useful in workspaces that reserve the canonical crate name:
 <!-- tested-example: guide-alias-install -->
 ```toml
 [dependencies]
-config_layer = { package = "ortho_config", version = "0.11.0" }
+config_layer = { package = "ortho_config", version = "0.12.0" }
 serde = { version = "1.0", features = ["derive"] }
 ```
 
@@ -1648,8 +2411,8 @@ fn main() {
 
 Or use `cargo-orthohelp` to emit intermediate representation (IR), Unix man
 pages, PowerShell help, compact agent context, or all formats. The
-[README](https://github.com/leynos/ortho-config/blob/v0.11.0/README.md#install-the-documentation-generator)
-explains how to install it. Point it at a package:
+[README](../README.md#install-the-documentation-generator) explains how to
+install it. Point it at a package:
 
 <!-- tested-example: guide-orthohelp-command -->
 ```console
@@ -1660,16 +2423,20 @@ The tool builds a small bridge against the selected package. Name the root
 configuration type in the package's `Cargo.toml` with
 `[package.metadata.ortho_config] root_type = "crate::path::Type"` (or pass
 `--root-type`), keep that type public, and make its documentation metadata
-available from the selected library or binary target. The default format is
-`ir`. `--format agent-context` writes `agent-context.json` and also emits the
-same compact JSON document to standard output, so a pipeline can consume it
-directly.
+available from the selected library or binary target. The value must be a plain
+type path, with an optional leading `crate::` that is rewritten to the package
+crate name; generics, tuples, references, qualified self types, global paths, a
+bare `crate`, a leading `self`, `super`, or `Self`, `crate`, `self`, `super`, or
+`Self` in any later segment, and statement- or expression-shaped values are
+rejected before the bridge is generated. The default format is `ir`.
+`--format agent-context` writes `agent-context.json` and also emits the same
+compact JSON document to standard output, so a pipeline can consume it directly.
 
 ## Collect bridge-cache metrics
 
 The optional `metrics` feature enables a counter for `cargo-orthohelp` bridge
-cache outcomes. It is new in v0.11.0, and the published v0.10.0 package does
-not carry it. Install it from a source checkout:
+cache outcomes. From the repository root, build and install the tool with the
+feature enabled:
 
 <!-- tested-example: guide-orthohelp-bridge-cache-metrics -->
 ```console
@@ -1692,7 +2459,7 @@ plain `cargo orthohelp` run without the feature keeps.
 
 The feature is additive and disabled by default; no migration is needed to keep
 using existing commands. For the upgrade summary, see the
-[bridge-cache metrics entry](https://github.com/leynos/ortho-config/blob/v0.11.0/docs/v0-11-0-migration-guide.md#6-collect-bridge-cache-metrics-from-the-cli)
+[bridge-cache metrics entry](v0-11-0-migration-guide.md#6-collect-bridge-cache-metrics-from-the-cli)
 in the v0.11.0 migration guide.
 
 ## Generate every format at once
@@ -1750,9 +2517,25 @@ Each source applies only when every earlier one is absent, so a type declaring
 Agent context is not locale-scoped: `agent-context.json` sits at the output
 root rather than under a locale directory, so a run with several locales still
 writes exactly one such document, which is also written to standard output.
-Command summaries inside it are resolved from the package's `en-US` resources
-rather than from a requested `--locale`, and are omitted when no such resource
-exists.
+Command summaries inside it come from the first parseable requested `--locale`;
+an invalid value is skipped and the next explicit value is considered. When no
+`--locale` is given, the first parseable locale declared in
+`[package.metadata.ortho_config] locales` supplies the preference. A candidate
+is used only when the package ships at least one `.ftl` resource for it and its
+localizer builds; a malformed catalogue is reported and the next candidate is
+tried. When the preferred locale has no usable package resources, the generator
+falls back to `en-US`, then to another discovered locale matching the language
+of an earlier candidate (for example `en-GB` for the `en-US` fallback), and
+finally to the embedded `en-US` defaults, which can still resolve library
+message identifiers. Once a localizer is selected, each summary is looked up
+only in that catalogue: a missing translation or a blank resolution omits that
+command's summary without trying another catalogue. All summaries are omitted
+when the selected catalogue lacks every command identifier, or when no
+localizer builds at all. Skipping an invalid `--locale` applies to summary
+selection only; a `--format all` run still rejects an invalid `--locale` with
+an error in localized generation, even when a valid value follows. Run with
+`RUST_LOG=info` to see the chosen locale and whether it came from the request,
+the metadata, `en-US`, a same-language catalogue, or the embedded defaults.
 
 ### Choose locales
 
@@ -1782,8 +2565,8 @@ guarantee.
 running `--format ir`, `--format man`, `--format ps`, and
 `--format agent-context` one after another, and each format keeps its own
 output paths as a compatibility contract. The
-[cargo-orthohelp design](https://github.com/leynos/ortho-config/blob/v0.11.0/docs/cargo-orthohelp-design.md)
-records those per-format paths and the versioning rule that protects them.
+[cargo-orthohelp design](cargo-orthohelp-design.md) records those per-format
+paths and the versioning rule that protects them.
 
 ## Offer a compact contract to automation
 
@@ -1814,8 +2597,7 @@ Fill `AgentCommand` entries only with claims the executable honours.
 replace command validation or grant an agent capabilities that the CLI does not
 have. Consumers should ignore unknown fields, so that later additive releases
 do not break them. For constructing and serializing these types from Rust, see
-the
-[API guide](https://github.com/leynos/ortho-config/blob/v0.11.0/docs/cargo-orthohelp-api-guide.md).
+the [API guide](cargo-orthohelp-api-guide.md).
 
 ### Advertise profile support
 
@@ -1849,6 +2631,120 @@ application that offers `context --json` can report it from
 `{"name": "staging", "source": "flag"}` or
 `{"name": "staging", "source": "environment"}`; the application owns that
 rendering.
+
+### Keep profile values out of generated documentation
+
+A field whose value must never appear in published documentation is marked with
+`profile_field` beside its other `#[ortho_config(...)]` settings:
+
+<!-- tested-example: guide-profile-redaction -->
+```rust
+use ortho_config::{OrthoConfig, OrthoConfigDocs, OrthoResult};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Deserialize, Serialize, OrthoConfig)]
+#[ortho_config(prefix = "APP_", profiles)]
+struct Settings {
+    /// Region the service reports to.
+    #[ortho_config(default = String::from("eu-west"))]
+    region: String,
+
+    /// Confidential token issued by the service.
+    #[ortho_config(
+        default = String::from("documented-token"),
+        profile_field = "secret"
+    )]
+    token: String,
+}
+
+fn main() -> OrthoResult<()> {
+    // Loading is unaffected: redaction shapes published metadata, not how
+    // configuration is read.
+    let settings = Settings::load()?;
+    println!("loaded region={}", settings.region);
+
+    let metadata = Settings::get_doc_metadata().redacted_for_output();
+    let token = metadata
+        .fields
+        .iter()
+        .find(|field| field.name == "token")
+        .expect("the token field is documented");
+    println!("published token default={:?}", token.default);
+    Ok(())
+}
+```
+
+Run with `--token live-token`, this prints `loaded region=eu-west` and
+`published token default=None`: the command line still supplies the value,
+while the metadata that would have published the default is empty. The example
+prints the region rather than the token so that copying it cannot write a real
+credential to the terminal, where it may reach a scrollback buffer or a shell
+log.
+
+Two labels are accepted:
+
+- `"secret"` marks a value that must not be published at all.
+- `"reference_only"` marks a value that names an external object, such as a
+  credential file, so generated documentation should point at it rather than
+  print it.
+
+Both labels remove the same slots: the field's default, its own examples, any
+`possible_values` on its command-line flag, and the members of an enum value
+type, including members nested in lists and maps. They keep every descriptor
+that does not carry a value: the field name, its help text, its flag,
+environment-variable and file spellings, its requiredness, and the label
+itself. When any field in a command tree is protected, the documentation also
+drops every command-level example in that tree, because an unstructured example
+cannot be shown to avoid the protected field.
+
+The annotation is purely about publication. Marking a field does not require
+profile support: a command that never opts into `profiles` still redacts marked
+fields and simply publishes no selection metadata. `cargo-orthohelp` applies
+the projection to every artefact it generates, including the cached IR, so call
+`redacted_for_output` yourself only when you consume the metadata directly. If
+you already own the `DocMetadata` value, `into_redacted_for_output` projects it
+in place and avoids the copy; both forms return the same result. A handwritten
+`OrthoConfigSubcommandDocs` implementation, or any other boundary that returns
+several documents at once, uses `redacted_group_for_output`, which applies the
+command-example rule across the whole group rather than document by document.
+
+The policy is structural, so it cannot recognize a secret written into prose.
+Do not put sensitive material in help text, custom type names, links, or notes:
+those descriptors are deliberately preserved. Profile names are safe to publish
+because the catalogues carry names, never profile bodies, but choose names that
+do not themselves encode a secret.
+
+Automation sees the same boundary. Each protected field appears in agent
+context as a record with its command path, field name, optional file key, and
+label:
+
+<!-- tested-example: guide-profile-redaction-metadata -->
+```json
+{
+  "profiles": {
+    "supported": true,
+    "selection": { "flag": "profile", "env_var": "APP_PROFILE" },
+    "redaction": [
+      {
+        "command_path": ["app"],
+        "field_name": "credential_file",
+        "key_path": "credential_file",
+        "exposure": "reference_only"
+      },
+      {
+        "command_path": ["app"],
+        "field_name": "token",
+        "key_path": "token",
+        "exposure": "secret"
+      }
+    ]
+  }
+}
+```
+
+Records are sorted by identity, and a duplicate `(command_path, field_name)`
+pair is rejected rather than resolved. A command without profile support keeps
+`{ "supported": false }` and carries no records.
 
 ## Declare behaviour metadata for agents
 
@@ -2017,10 +2913,99 @@ feature changed nothing for existing commands.
 
 Because the wire contract is additive, the JSON stays compatible. The Rust
 source API is not: constructing documentation IR or an `AgentCommand` by struct
-literal now needs the new field. Read
-[the changelog](https://github.com/leynos/ortho-config/blob/v0.11.0/CHANGELOG.md)
-for the exact field to name if you build those values yourself; applications
-that only derive the configuration need no change.
+literal now needs the new field. Read [the changelog](../CHANGELOG.md) for the
+exact field to name if you build those values yourself; applications that only
+derive the configuration need no change.
+
+## Declare structured output and exit classes
+
+Renderer metadata says how a command _writes_. Output metadata says what an
+agent may _rely on_: whether a JSON mode exists, what the normal result on
+stdout is, whether stderr carries diagnostics, and which exit classes the
+command documents. Declare it in its own nested group:
+
+<!-- tested-example: guide-output-metadata -->
+```rust
+use ortho_config::{OrthoConfig, OrthoConfigDocs};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Deserialize, Serialize, OrthoConfig)]
+#[ortho_config(
+    prefix = "APP_",
+    output(
+        supports_json = true,
+        stdout = "data",
+        stderr_diagnostics = true,
+        exit_class(name = "success", meaning = "The report was written"),
+        exit_class(name = "usage", meaning = "The invocation was invalid")
+    )
+)]
+struct ReportArgs {
+    /// Path of the report to write.
+    #[ortho_config(default = String::from("report.json"))]
+    path: String,
+}
+
+fn main() {
+    // The block is an `Option`: a command that declares nothing carries no
+    // output metadata at all rather than a defaulted claim.
+    if let Some(output) = ReportArgs::get_doc_metadata().output {
+        let classes: Vec<&str> = output
+            .exit_classes
+            .iter()
+            .map(|class| class.name.as_str())
+            .collect();
+        println!(
+            "supports_json={:?} stdout={:?} classes={classes:?}",
+            output.supports_json, output.stdout
+        );
+    }
+}
+```
+
+The example prints
+`supports_json=Some(true) stdout=Some(Data) classes=["success", "usage"]`. The
+group accepts four keys:
+
+- `supports_json = true` or `false` — whether a JSON mode exists;
+- `stdout = "data"`, `"path"`, `"summary"`, or `"none"` — the purpose of a
+  normal successful result. `data` is the result itself, `path` is a filesystem
+  path the command produced, `summary` is a human-readable account of work
+  done, and `none` means a successful invocation writes nothing. Help, version,
+  and error output are excluded;
+- `stderr_diagnostics = true` or `false` — whether stderr can carry
+  diagnostics, which says nothing about exit status; and
+- `exit_class(name = "…", meaning = "…")`, repeatable — one documented exit
+  class. `name` must match `[a-z][a-z0-9_]*` and be unique within the command;
+  `meaning` must not be blank.
+
+Class names are protocol identifiers and meanings are carried verbatim, so
+neither may be localized. No numeric status is declared: mapping classes to
+process exit codes is later roadmap work, and inventing a number here would
+pre-empt it.
+
+Three conventions follow from the no-inference rule:
+
+- A refusal is not a silence. `supports_json = false` states that no JSON mode
+  exists; leaving the key out states nothing. An agent that conflates the two
+  will either retry a capability that was refused or skip one that exists.
+- An empty block claims nothing. `output()` is accepted, reaches the wire as
+  `{}`, and means exactly what no block means. Every undeclared key is omitted
+  rather than replaced by `false`.
+- Declare each command separately. A subcommand never inherits its parent's
+  output block, because sibling commands commonly differ: one emits JSON and
+  another prints prose.
+
+A declaration is not a check. The derive records what an author stated; it
+never inspects flags, arguments, or a running process to confirm it. The
+metadata flows into the documentation IR, the localized per-locale artefacts,
+and agent context as an `output` object. Checking whether a data-returning
+command actually declares JSON support is a separate, opt-in step described in
+[Lint declared structured output](#lint-declared-structured-output).
+
+Because the wire contract is additive, the JSON stays compatible. The Rust
+source API is not: constructing documentation IR or an `AgentCommand` by struct
+literal now needs the `output` field set to `None` when nothing is declared.
 
 ## Agent-native policy checking
 
@@ -2195,29 +3180,206 @@ Annotate incrementally, starting with destructive commands:
 3. Run the check in warning mode before enforcing it in continuous
    integration.
 
+## Validate skill manifests against commands
+
+A skill manifest claims what a tool can do. `cargo_orthohelp::skill_validation`
+checks those claims against the same command contract that agent context
+describes, and reports the ones the real command would reject.
+
+The library does not read manifests, parse Markdown, or run examples. The
+consumer loads the manifest, extracts its claims, and supplies an explicit
+_effective_ command surface: for each command, the exact path, the long options
+that command accepts, and its canonical verb when known. Supplying the surface
+is the consumer's statement of what the tool really does; the validator never
+infers that a child command inherits its parent's options.
+
+Each option also states whether the tool treats it as a _global_ option on that
+command. Global-option policy, such as the shared glossary's canonical spelling
+and accepted values, applies only to options so marked. The flag is never
+inferred from a name: a domain command with its own `--color` is not judged by
+the glossary rule for the global colour-policy option. A consumer that already
+holds an `AgentContext` can build the surface with
+`EffectiveCommandSurface::from_agent_context`, passing the options it knows are
+global as `GlobalOption` values; the adapter still adds nothing to a child that
+the caller did not list.
+
+<!-- tested-example: guide-skill-validation -->
+```rust
+use cargo_orthohelp::policy::PolicyMode;
+use cargo_orthohelp::skill_validation::{
+    CommandContract, EffectiveCommandSurface, EffectiveOption, ManifestClaims,
+    ResolvedAgentPolicy, SkillValidationInput, validate,
+};
+use ortho_config::SkillCommandRef;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let path = vec!["tool".to_owned(), "build".to_owned()];
+    let surface = EffectiveCommandSurface {
+        commands: vec![CommandContract {
+            path: path.clone(),
+            options: vec![EffectiveOption {
+                long: "json".to_owned(),
+                value_type: Some("bool".to_owned()),
+                is_global: false,
+            }],
+            canonical_verb: None,
+        }],
+    };
+    let input = SkillValidationInput {
+        manifests: vec![ManifestClaims {
+            id: "build-workflow".to_owned(),
+            commands: vec![SkillCommandRef {
+                path,
+                flags: vec!["yaml".to_owned()],
+            }],
+        }],
+        examples: Vec::new(),
+    };
+    let policy = ResolvedAgentPolicy {
+        mode: PolicyMode::Deny,
+        exceptions: Vec::new(),
+    };
+
+    let report = validate(&input, &surface, &policy)?;
+    for finding in &report.findings {
+        println!(
+            "{} {} {}",
+            finding.manifest_id, finding.source_ordinal, finding.code
+        );
+    }
+    println!("resolved={}", report.coverage.resolved_command_references);
+    Ok(())
+}
+```
+
+The program prints one line per finding and the number of references that
+resolved completely:
+
+<!-- tested-example: guide-skill-validation-output -->
+```text
+build-workflow 1 skill.unknown_flag
+resolved=0
+```
+
+The keys to reading the report are:
+
+- **Structural findings** record a false claim: an unknown command path, a flag
+  the referenced command does not accept, a duplicate manifest ID, or an
+  example that does not bind to a declared reference. They always fail, in
+  every policy mode, and an exception can never excuse them.
+- **Policy findings** carry vocabulary or global-option advice from the
+  7.1 rules. They follow `off`, `warn`, and `deny`, and configured exceptions
+  suppress them. Vocabulary advice covers a command verb as the reference
+  spells it, as well as any canonical verb the surface declares, so an alias
+  such as `info` is advised even though a bridge only classifies canonical
+  segments. A one-segment path names the executable rather than a verb, so its
+  spelling contributes no verb to advise: renaming a program called `info` is
+  not the advice this rule gives. A surface that declares a canonical verb for
+  such a command is still advised on that metadata.
+- **Coverage** counts what was actually checked. `examples_checked` counts the
+  examples the consumer extracted; `examples_bound` counts those that then
+  reached their option checks. An example the consumer could not extract is
+  marked `Unsupported` and counted as unchecked. The status is `Complete` only
+  when nothing was unsupported and every extracted example bound; an
+  unsupported example, an unknown manifest, an unbound reference, or a path
+  mismatch makes it `Partial` rather than implying full coverage.
+- **One finding per offending option.** A claimed flag or example option
+  produces at most one finding for its path and at most one finding of its own,
+  so a single mistake is never reported twice. An example option the reference
+  does not declare is reported once; the validator does not then repeat it as
+  an option the command does not accept.
+- **Ordering** is manifest input order, then source ordinal, then finding code,
+  so two runs over the same input produce identical reports.
+
+Findings name the stable manifest ID and a one-based source ordinal. They do
+not repeat manifest paths, argument values, or surrounding prose, which keeps a
+report safe to publish and stable across runs.
+
+The validator checks only the claims supplied to it. It does not discover
+commands from prose, validate a shell invocation's quoting or arity, or prove
+that an example succeeds when run. Those remain the consumer's responsibility;
+`docs/agent-native-cli-design.md` records the full boundary.
+
+## Lint declared structured output
+
+The structured-output rule is exported beside the behaviour rules as
+`cargo_orthohelp::policy::rules::output::check_output(context, mode)`. It
+reports one `json_support_missing` finding (rule
+`agent-native.output.json-missing`) for every command whose declared stdout
+purpose is `data` and whose `supports_json` is false or undeclared.
+
+It compares declarations rather than observing a process. The `stdout` purpose
+describes what a command's normal successful result _is_, independently of how
+that result is encoded, so a command returning data in some structured format
+other than JSON still declares `data`. The rule is deliberately about JSON
+because that is the capability the product asks for: the finding names `--json`
+and gives the `output(supports_json = true)` annotation to add once the
+application implements it. Correcting the `stdout` purpose is the remedy only
+when the original declaration was inaccurate. A canonical verb such as `get` is
+never treated as evidence, `path`, `summary`, `none`, and the tolerant
+`unknown` fallback never fire, an absent block never becomes a defaulted
+record, and `PolicyMode::Off` returns an empty report.
+
+Like `check_behaviour`, the rule consumes a compiled agent context, so it is a
+library API rather than part of `--check-agent-native`; see the
+[cargo-orthohelp API guide](cargo-orthohelp-api-guide.md#structured-output-rule)
+for a runnable example that calls both checkers.
+
+## Rely on process exit status
+
+`cargo-orthohelp` reports normal completion with three process statuses. They
+describe existing behaviour; no diagnostic field carries them.
+
+_Table 6: Normal-completion process statuses._
+
+| Status | Class     | Meaning                                                                                                                                                                        |
+| ------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0      | `success` | The requested work finished, including `--help` and `--version`.                                                                                                               |
+| 1      | `failure` | A runtime failure: loading metadata, building or running the bridge, parsing IR, serializing or writing a document, reading or writing files, or a deny-mode policy violation. |
+| 2      | `usage`   | Clap rejected the arguments or the dispatch shape.                                                                                                                             |
+
+A policy denial shares status `1` with every other runtime failure, so the
+number alone cannot identify it. The report is written and streamed before the
+process exits, and a positive `summary.deny` count is the authoritative signal:
+
+<!-- tested-example: guide-policy-deny -->
+```console
+rm -f out/policy-report.json
+cargo orthohelp --check-agent-native --policy-mode deny --package my-cli --out-dir out
+jq -e '.summary.deny == 0' out/policy-report.json
+```
+
+The `cargo orthohelp` command exits `1` when the check reports a denial, so a
+fail-fast shell fails the step on the exit status and never reaches the
+assertion. A shell that continues after a failure does reach it, and the `jq`
+assertion then reads only the report the current run wrote, because the
+previous one was removed first; a stale count cannot pass the gate. Signals,
+forced termination, and a launcher that never starts the process are outside
+this contract.
+
+These three statuses describe `cargo-orthohelp` itself, not the target command.
+A command's declared `exit_class` names remain documentation about that
+command: mapping them to numbers is later roadmap work (7.2.5), and declaring
+how JSON mode frames its streams is roadmap 7.2.4.
+
 ## Upgrade from an earlier release
 
 Each release with compatibility notes has a migration guide that separates
 required changes from improvements that can be adopted later:
 
-- [v0.11.0 migration
-  guide](https://github.com/leynos/ortho-config/blob/v0.11.0/docs/v0-11-0-migration-guide.md)
-  — from v0.10.0. Only Rust code that builds documentation IR or
-  `AgentCommand` literals needs a change; JSON, Fluent catalogues, and derived
-  configuration do not.
-- [v0.10.0 migration
-  guide](https://github.com/leynos/ortho-config/blob/v0.11.0/docs/v0-10-0-migration-guide.md)
-  — from v0.9.0. Most applications need no code changes; review explicit
-  command-line values that restate defaults, Fluent catalogue identifiers, and
-  struct literals of `AgentContext` or `DocMetadata`.
-- [v0.9.0 migration
-  guide](https://github.com/leynos/ortho-config/blob/v0.11.0/docs/v0-9-0-migration-guide.md)
-  — from v0.8.0, including the YAML 1.2 parser change and `load_first` error
-  reporting.
+- [v0.12.0 migration guide](v0-12-0-migration-guide.md) — from v0.11.0.
+  Review nested environment keys, required-value diagnostics, metadata
+  construction, and generated documentation.
+- [v0.11.0 migration guide](v0-11-0-migration-guide.md) — from v0.10.0.
+  Review renderer metadata, test helpers, and environment injection.
+- [v0.10.0 migration guide](v0-10-0-migration-guide.md) — from v0.9.0. Most
+  applications need no code changes; review explicit command-line values that
+  restate defaults, Fluent catalogue identifiers, and struct literals of
+  `AgentContext` or `DocMetadata`.
+- [v0.9.0 migration guide](v0-9-0-migration-guide.md) — from v0.8.0, including
+  the YAML 1.2 parser change and `load_first` error reporting.
 
-The
-[changelog](https://github.com/leynos/ortho-config/blob/v0.11.0/CHANGELOG.md)
-lists every release's additions and fixes.
+The [changelog](../CHANGELOG.md) lists every release's additions and fixes.
 
 ## A practical path from here
 
@@ -2232,10 +3394,9 @@ sections. A typical progression is:
 6. localize help and initialize tracing at the application boundary; and
 7. generate human and agent documentation once the command surface stabilizes.
 
-The
-[Hello World application](https://github.com/leynos/ortho-config/tree/v0.11.0/examples/hello_world)
-demonstrates these pieces in a larger layout. Its public greeting command is
-`greet`: file settings use `[cmds.greet]`, and environment settings use
+The [Hello World application](../examples/hello_world/) demonstrates these
+pieces in a larger layout. Its public greeting command is `greet`: file
+settings use `[cmds.greet]`, and environment settings use
 `HELLO_WORLD_CMDS_GREET_<FIELD>`. The
 [API documentation](https://docs.rs/ortho_config) is the source for complete
 type and method signatures.

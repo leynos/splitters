@@ -36,6 +36,12 @@
 
 - [OrthoConfig user's guide](ortho-config-users-guide.md) explains the
   configuration library used by the Splitters command line.
+- [OrthoConfig v0.12.0 migration guide](ortho-config-v0-12-0-migration-guide.md)
+  records the changes between OrthoConfig v0.11.0 and v0.12.0.
+- [OrthoConfig v0.11.0 user's guide](ortho-config-v0-11-0-users-guide.md) is the
+  retained guide for the previous release.
+- [OrthoConfig documentation provenance](ortho-config-docs-provenance.md)
+  records the origin, checksums, and relative-link mappings for these imports.
 
 ## Testing guides
 
