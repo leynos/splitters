@@ -345,7 +345,7 @@ tests stay as the readable specification.
 `pass/declarations.rs` mirrors the accepted `MapArgs`, `ValidateArgs`, and
 `ExtractArgs` declarations, and `fail/duplicate_identifier.rs` gives two fields
 one explicit clap argument identifier that `ortho_config` rejects. The
-`.stderr` expectation is scoped to `ortho_config` 0.11.0 and `trybuild`
+`.stderr` expectation is scoped to `ortho_config` 0.12.0 and `trybuild`
 1.0.125; refresh it with
 `TRYBUILD=overwrite cargo test --test cli compile_time` when either version
 changes, and review the new expectation before accepting it. ADR-0001 records

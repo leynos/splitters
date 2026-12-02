@@ -195,7 +195,12 @@ Budgets (net lines, each enforced independently):
 - [x] (2026-12-02) `EP-M1` release documentation imported with provenance and
   link mappings; both digests verified, the historical guide retained, and
   `make check-fmt` and `make markdownlint` pass on 22 files.
-- [ ] `EP-M2` dependency graph upgraded and migration audit tests added.
+- [x] (2026-12-02) `EP-M2` dependency graph upgraded and migration audit
+  tests added: the red contract test failed against 0.11.0, the targeted update
+  changed only the three OrthoConfig crates, the focused green runs passed (2
+  contract, 25 catalogue/declaration), and the definitive full gate passed 191
+  tests with 0 skipped. The first lint run rejected the contract test; the fix
+  passed a focused Clippy run and the rerun gate.
 - [ ] `EP-M3` project documentation reconciled and full gates pass.
 - [ ] Draft pull request opened and CodeRabbit concerns cleared.
 - [ ] Pull request merged at equilibrium.
@@ -234,6 +239,12 @@ Budgets (net lines, each enforced independently):
   Evidence: `Artefacts and notes`. Impact: a byte-for-byte import satisfies the
   format gates without edits. A scratch `markdownlint-cli2` invocation outside
   the Git root checked zero files and is not evidence.
+- Observation: the first `EP-M2` `make lint` failed on the new contract test
+  with three `doc_markdown` items and two `panic_in_result_fn` findings.
+  Evidence: `/tmp/m2-lint-splitters-issue-100.out`. Impact: doc comments must
+  backtick `OrthoConfig`, and a test function that asserts must return `()` and
+  use fallible `expect` setup instead of returning `Result`; the focused Clippy
+  re-run passed after the fix.
 
 ## Decision log
 
@@ -311,7 +322,18 @@ Budgets (net lines, each enforced independently):
   evidence finding, fixed by citing the repository `make markdownlint` result
   that covers all 22 files.
 
-Pending: `EP-M2`, `EP-M3`, and the final gate evidence.
+- `EP-M2` (2026-12-02): the red `tests/ortho_config_version.rs` failed with
+  `left: ["0.11.0"], right: ["0.12.0"]` before the change and passed after it.
+  `cargo update -p ortho_config --precise 0.12.0` changed only `ortho_config`,
+  `ortho_config_macros`, and `ortho_l10n` (six lockfile lines), and
+  `cargo metadata --locked` succeeded. The focused catalogue/declaration suite
+  passed 25/25 and the contract test 2/2. The definitive full gate passed
+  191/191 tests with 0 skipped, the trybuild expectation was unchanged, and
+  doctests remained 2 passed and 3 ignored. Clippy initially rejected the
+  contract test (three `doc_markdown`, two `panic_in_result_fn`), fixed as
+  recorded in `Surprises & discoveries`.
+
+Pending: `EP-M3` and the final gate evidence.
 
 ## Context and orientation
 
@@ -820,3 +842,8 @@ to use the shared `splitters_cmd` fixture for process-boundary checks and
   relative links are mapped rather than locally resolvable, and the `EP-M2` red
   step precedes the manifest change. Baseline evidence and the `EP-M1` outcome
   are recorded.
+- 2026-12-02: `EP-M2` implemented. The red contract test failed against 0.11.0
+  and passed after the targeted update; the definitive full gate passed 191/191
+  tests with 0 skipped. One lint iteration fixed the new test's `doc_markdown`
+  and `panic_in_result_fn` findings, and one formatting iteration fixed the
+  ExecPlan table that `mdtablefix` rejected.

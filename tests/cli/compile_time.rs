@@ -5,7 +5,7 @@
 //! `OrthoConfig` derive must keep rejecting two fields whose clap argument
 //! identifiers normalize to the same Fluent identifier. `trybuild` compiles
 //! one fixture per contract; the compile-fail expectation pins the diagnostic
-//! shape for the `ortho_config` 0.11.0 and `trybuild` 1.0.125 versions named in
+//! shape for the `ortho_config` 0.12.0 and `trybuild` 1.0.125 versions named in
 //! the fixture, not a public error contract.
 
 #[test]

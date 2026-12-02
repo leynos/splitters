@@ -4,7 +4,7 @@
 //! builds the catalogue identifiers, so two fields with the same explicit
 //! `#[arg(id = ...)]` would generate one Fluent identifier for two arguments.
 //! The expected `.stderr` file pins the diagnostic shape for `ortho_config`
-//! 0.11.0 and `trybuild` 1.0.125; refresh it when either version changes. The
+//! 0.12.0 and `trybuild` 1.0.125; refresh it when either version changes. The
 //! fixture performs no runtime work and exists only to fail compilation.
 
 

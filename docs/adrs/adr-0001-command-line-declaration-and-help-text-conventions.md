@@ -112,7 +112,7 @@ identifiers, and the catalogue tests prove the accepted declarations' generated
 identifiers resolve.
 
 The rejection is the upstream crate's behaviour, so the `.stderr` expectation
-is version-scoped: the fixture and runner record `ortho_config` 0.11.0 and
+is version-scoped: the fixture and runner record `ortho_config` 0.12.0 and
 `trybuild` 1.0.125 and are refreshed when either version changes. It is not a
 public error contract and should not be treated as one. The plan records the
 same boundary as `AXIOM-ortho-derive` and D15. If Splitters later owns a macro
