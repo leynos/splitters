@@ -2,6 +2,7 @@
 name = "splitters"
 version = "0.1.0"
 edition = "2024"
+publish = false
 
 [dependencies]
 camino = { version = "1.2.6", features = ["serde1"] }
