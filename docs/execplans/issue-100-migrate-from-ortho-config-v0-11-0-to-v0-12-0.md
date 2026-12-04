@@ -221,8 +221,12 @@ Budgets (net lines, each enforced independently):
   retained v0.12.0 migration guide's release-specific `users-guide.md` mapping.
   The provenance record now preserves that mapping in the historical-guide
   section; committed in the follow-up documentation commit.
-- [ ] Re-review confirms the retained-guide mapping fix; pull request merged at
-  equilibrium.
+- [x] (2026-12-04) The managed review of `edd18c6` found one remaining wording
+  issue: the retained-guide mapping rule covered only `users-guide.md`. The
+  refresh procedure and historical-guide record now require a release-specific
+  mapping for every relative link in a retained guide.
+- [ ] Re-review confirms the retained-guide mapping rule; pull request merged
+  at equilibrium.
 
 ## Surprises & discoveries
 
@@ -398,6 +402,12 @@ Budgets (net lines, each enforced independently):
   pointing at the new current guide. The historical-guide section now records
   the release-specific mapping to the immutable v0.12.0 upstream users' guide,
   and the refresh procedure requires that mapping when a guide is retained.
+
+- Managed review of `edd18c6` (2026-12-04, review `6182200110`): one minor
+  wording finding remained because the retained-guide rule named only
+  `users-guide.md`. The refresh procedure and historical-guide record now
+  require a release-specific mapping for every relative link in a retained
+  guide, using the immutable upstream targets for that release.
 
 Pending: re-review confirmation and pull-request merge.
 
@@ -988,3 +998,7 @@ to use the shared `splitters_cmd` fixture for process-boundary checks and
   `users-guide.md` links, and the refresh procedure requires that mapping when
   a guide is retained. This is the only finding from the managed review of
   `2018045`.
+- 2026-12-04: second managed-review fix. The retained-guide rule now covers
+  every relative link, not only `users-guide.md`, and maps each to the same
+  release's immutable upstream target. This is the only finding from the
+  managed review of `edd18c6`.

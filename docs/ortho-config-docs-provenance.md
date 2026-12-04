@@ -35,8 +35,8 @@ change that updates every release-bound record together:
   import the new guide as
   `docs/ortho-config-v<major>-<minor>-<patch>-migration-guide.md`, add a link
   to it in `docs/contents.md` and the historical-guide list, and record a
-  release-specific mapping for the retained guide's `users-guide.md` links to
-  the tagged upstream users' guide;
+  release-specific mapping for every relative link in the retained guide,
+  including its `users-guide.md` links to the tagged upstream users' guide;
 - replace the recorded tag object, commit, digests, and relative-link
   mappings for the new release.
 
@@ -54,11 +54,13 @@ migration guide, is incomplete.
   `eddafbade03dd2261cfcc9944cff06dcda28f18fca1d518728d82e96a12a1a82`, the same
   content the default branch carried before the v0.12.0 import.
 - `docs/ortho-config-v0-12-0-migration-guide.md` is the v0.12.0 migration
-  guide. Its `users-guide.md` links map to the immutable v0.12.0 users' guide at
+  guide. Every relative link in it maps to the same release's immutable
+  upstream target: its `users-guide.md` links map to
   <https://github.com/leynos/ortho-config/blob/00d273c3bf3fa0b8009195c67be354df907c4a41/docs/users-guide.md>,
-  not to the Splitters guide. A later import keeps that release-specific
-  mapping rather than pointing the retained guide at the new current users'
-  guide.
+  and its `adrs/...` and `cargo-orthohelp-api-guide.md` links map to the same
+  commit's paths. None of them maps to the Splitters guide or to a later
+  release. A later import keeps that release-specific mapping rather than
+  repointing the retained guide at the new current targets.
 
 Historical guides are not updated when a new release is imported. Their links
 name the release they describe. Verify that the retained guide was not edited
