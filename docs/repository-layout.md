@@ -7,13 +7,17 @@ ignores.
 ## Top-level paths
 
 - `.cargo/` contains repository-wide Cargo defaults for development builds.
+- `.config/` contains the nextest configuration, including the timeout
+  override for the compile-time fixture test.
 - `.github/` contains CI workflows, dependency automation, and workflow
   contract configuration.
 - `docs/` contains contributor guidance, design and planning documents, and
   testing references. Store RFCs in `docs/rfcs/` and ADRs in `docs/adrs/`,
   following the naming rules in the
   [documentation style guide](documentation-style-guide.md). When a task needs
-  an execution plan, store it in `docs/execplans/`.
+  an execution plan, store it in `docs/execplans/`. OrthoConfig reference
+  documents use the `ortho-config-` prefix, and
+  `ortho-config-docs-provenance.md` records their origin and checksums.
 - `locales/` holds the `Fluent` message catalogues; `locales/en-GB/messages.ftl`
   is the shipped help text.
 - `src/` contains the Rust library and binary code. The command surface is
