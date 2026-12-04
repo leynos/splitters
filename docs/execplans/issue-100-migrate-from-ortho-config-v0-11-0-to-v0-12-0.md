@@ -216,7 +216,12 @@ Budgets (net lines, each enforced independently):
   compile-time fixture passed at 187.4s with the new timeout) and CodeRabbit's
   assessments cleared both subjects on that head. Formal review requested two
   minor provenance-record changes, fixed in the follow-up commit.
-- [ ] Re-review confirms the provenance fixes; pull request merged at
+- [x] (2026-12-02) The managed CodeRabbit review completed on `2018045` and
+  found one retained-guide mapping issue: a future import would lose the
+  retained v0.12.0 migration guide's release-specific `users-guide.md` mapping.
+  The provenance record now preserves that mapping in the historical-guide
+  section; committed in the follow-up documentation commit.
+- [ ] Re-review confirms the retained-guide mapping fix; pull request merged at
   equilibrium.
 
 ## Surprises & discoveries
@@ -386,6 +391,13 @@ Budgets (net lines, each enforced independently):
   provenance refresh procedure. The procedure now updates the recorded tag,
   commit, digests, and link mappings together, retains the previous migration
   guide under its versioned name, and adds the new guide to the contents index.
+
+- Managed review (2026-12-02, review `6160133887`): CodeRabbit reviewed
+  `2018045` and found one minor retained-guide mapping issue: a later import
+  would leave the retained v0.12.0 migration guide's `users-guide.md` links
+  pointing at the new current guide. The historical-guide section now records
+  the release-specific mapping to the immutable v0.12.0 upstream users' guide,
+  and the refresh procedure requires that mapping when a guide is retained.
 
 Pending: re-review confirmation and pull-request merge.
 
@@ -971,3 +983,8 @@ to use the shared `splitters_cmd` fixture for process-boundary checks and
   updates every release-bound record together and retains the previous
   migration guide under its versioned name. Hosted CI and both assessments are
   green on `87671eb`, and PR #102 is ready.
+- 2026-12-04: managed-review fix. The provenance record now preserves a
+  release-specific mapping for the retained v0.12.0 migration guide's
+  `users-guide.md` links, and the refresh procedure requires that mapping when
+  a guide is retained. This is the only finding from the managed review of
+  `2018045`.

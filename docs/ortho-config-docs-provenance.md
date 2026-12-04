@@ -33,8 +33,10 @@ change that updates every release-bound record together:
   `docs/ortho-config-users-guide.md` and replace its digest;
 - retain the previous migration guide under its existing versioned name,
   import the new guide as
-  `docs/ortho-config-v<major>-<minor>-<patch>-migration-guide.md`, and add a
-  link to it in `docs/contents.md` and the historical-guide list;
+  `docs/ortho-config-v<major>-<minor>-<patch>-migration-guide.md`, add a link
+  to it in `docs/contents.md` and the historical-guide list, and record a
+  release-specific mapping for the retained guide's `users-guide.md` links to
+  the tagged upstream users' guide;
 - replace the recorded tag object, commit, digests, and relative-link
   mappings for the new release.
 
@@ -51,6 +53,12 @@ migration guide, is incomplete.
   imported. Its SHA-256 digest is
   `eddafbade03dd2261cfcc9944cff06dcda28f18fca1d518728d82e96a12a1a82`, the same
   content the default branch carried before the v0.12.0 import.
+- `docs/ortho-config-v0-12-0-migration-guide.md` is the v0.12.0 migration
+  guide. Its `users-guide.md` links map to the immutable v0.12.0 users' guide at
+  <https://github.com/leynos/ortho-config/blob/00d273c3bf3fa0b8009195c67be354df907c4a41/docs/users-guide.md>,
+  not to the Splitters guide. A later import keeps that release-specific
+  mapping rather than pointing the retained guide at the new current users'
+  guide.
 
 Historical guides are not updated when a new release is imported. Their links
 name the release they describe. Verify that the retained guide was not edited
@@ -76,9 +84,11 @@ Two cross-references need a renamed local target:
 - `v0-12-0-migration-guide.md` in the user's guide maps to
   `docs/ortho-config-v0-12-0-migration-guide.md`; the unprefixed name does not
   exist locally.
-- `users-guide.md` in the migration guide would resolve to the Splitters user's
-  guide, not the OrthoConfig guide, so read it as
-  `docs/ortho-config-users-guide.md`.
+- `users-guide.md` in the current migration guide would resolve to the
+  Splitters user's guide, not the OrthoConfig guide. While
+  `docs/ortho-config-v0-12-0-migration-guide.md` is the current import, read it
+  as `docs/ortho-config-users-guide.md`; once the guide is retained and a later
+  release is current, use the release-specific mapping in `Historical guides`.
 
 Every other relative target maps to the immutable upstream commit:
 
